@@ -83,6 +83,7 @@ export default function Home() {
           {!isMobile && <div className="mx-auto w-full max-w-[400px] lg:ml-auto"><HeroScene products={stage} name={brand.name} />{n > 1 && <div className="mt-2 flex justify-center gap-2">{data.banners.map((b: any, i: number) => <button key={b.id} aria-label={`Slide ${i + 1}`} onClick={() => setSlide(i)} className={`h-2.5 rounded-full transition-all ${i === slide % n ? 'w-6 bg-brand' : 'w-2.5 bg-white/30'}`} />)}</div>}</div>}
         </div>
       </section>
+      <div className="hero-fade max-md:hidden" aria-hidden="true" />
 
       {cats.length > 0 && <nav aria-label="Product categories" className="order-3 max-md:hidden md:order-none container-x mt-5"><ul className="flex flex-wrap gap-2">
         {cats.map((c) => <li key={c.slug}><Link to={`/category/${c.slug}`} className="card inline-flex items-center gap-2 !rounded-full px-3.5 py-2 text-sm font-semibold text-navy-900 transition hover:border-brand hover:text-brand"><Icon name={c.icon || 'box'} className="h-4 w-4 text-brand" />{c.name}</Link></li>)}
