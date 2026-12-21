@@ -16,3 +16,6 @@ The callback route `/api/payments/callback/payfast` returns **503** until both s
 3. Set a product's delivery type to **API**, choose the provider, and set each plan's SKU.
 
 The built-in *Generic HTTP* adapter calls `POST {base}{createPath}` with `{reference, sku, input}` and `Authorization: Bearer <key>` and expects `{status:"completed"|"processing"|"failed", ref?, delivery?}`; while `processing` it polls `GET {base}{statusPath}`. A real supplier almost certainly has a different contract — adapt `worker/services/providers.ts`. Items are completed **only** when the provider returns `completed` with delivery data; unreachable providers are retried (5 attempts, backoff) then the item is marked Failed so you can refund it.
+
+| Staff alerts | In-app always; Telegram/email optional | `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`, `alert_email` setting |
+| Meta Pixel | Optional | `meta_pixel_id` setting (admin). GTM dataLayer events (`view_item`, `add_to_cart`, `begin_checkout`, `add_funds`, `purchase`, `renew`) are always pushed |

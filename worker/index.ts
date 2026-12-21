@@ -12,6 +12,7 @@ import { manage } from './routes/admin_manage';
 import { serveObject } from './lib/files';
 import { runProviderRetries } from './services/providers';
 import { getSettings } from './lib/notify';
+import { sendRenewalReminders } from './services/renewals';
 
 export function createApp() {
   const app = new Hono<HonoEnv>();
@@ -85,6 +86,7 @@ export default {
   async scheduled(_e: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil((async () => {
       await runProviderRetries(env);
+      await sendRenewalReminders(env).catch((e) => console.error('renewal reminders failed', e));
       await env.DB.batch([
         env.DB.prepare("DELETE FROM sessions WHERE expires_at < strftime('%Y-%m-%dT%H:%M:%fZ','now')"),
         env.DB.prepare('DELETE FROM rate_limits WHERE window_start < ?').bind(Math.floor(Date.now() / 1000) - 86400),

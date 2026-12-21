@@ -1,6 +1,7 @@
 import { Link } from '../lib/router';
 import { pkr } from '../lib/format';
 import { Icon, ProductArt } from './ui';
+import { RatingLine } from './Trust';
 
 /**
  * Product card. Every card has the same structure and the same fixed rows (image, 2-line title,
@@ -23,6 +24,7 @@ export function ProductCard({ p, priority = false }: { p: any; compact?: boolean
       <div className="flex flex-1 flex-col p-3 md:p-4 md:pt-3">
         <h3 className="line-clamp-2 min-h-[2.4rem] text-sm font-bold leading-snug text-navy-900 md:min-h-0 md:line-clamp-none md:text-base">{p.name}</h3>
         <p className="mt-1 line-clamp-2 min-h-[2rem] text-xs leading-snug text-slate-500 md:min-h-[2.5rem] md:text-[13px]">{p.shortDescription}</p>
+        <RatingLine p={p} className="mt-1.5" />
         <div className="mt-2 flex min-h-[3.5rem] flex-col items-start gap-1 md:mt-3 md:min-h-0 md:flex-row md:items-end md:justify-between md:gap-2">
           <div>
             <div className="text-[11px] text-slate-400">Starting from</div>

@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { HonoEnv } from '../types';
 import { bad, body, conflict, notFound, parse, toCsv } from '../lib/http';
@@ -224,14 +224,51 @@ manage.put('/staff/:id', requireSuper, async (c) => {
 manage.get('/settings', requireSuper, async (c) => c.json(await getSettings(c.env)));
 manage.put('/settings', requireSuper, async (c) => {
   const i = await body(c, z.record(z.string().max(2000)));
-  const allowed = ['site_name', 'tagline', 'whatsapp', 'support_email', 'announcement', 'announcement_active', 'hero_title', 'hero_subtitle', 'maintenance', 'min_deposit', 'registration_open', 'require_email_verification', 'brand_name', 'brand_tagline', 'brand_parent', 'brand_slogan', 'contact_address', 'social_facebook', 'social_instagram', 'social_tiktok', 'social_youtube', 'social_x'];
+  const allowed = ['site_name', 'tagline', 'whatsapp', 'support_email', 'announcement', 'announcement_active', 'hero_title', 'hero_subtitle', 'maintenance', 'min_deposit', 'registration_open', 'require_email_verification', 'brand_name', 'brand_tagline', 'brand_parent', 'brand_slogan', 'contact_address', 'social_facebook', 'social_instagram', 'social_tiktok', 'social_youtube', 'social_x',
+    'bonus_enabled', 'bonus_t1_min', 'bonus_t1_pct', 'bonus_t2_min', 'bonus_t2_pct', 'referral_enabled', 'referral_reward_referrer', 'referral_reward_new_user', 'referral_min_deposit', 'deposit_eta', 'alert_email', 'meta_pixel_id'];
   for (const [k, v] of Object.entries(i)) if (k.startsWith('social_') && v && !/^https:\/\/[^\s]+$/.test(v)) throw bad(`${k.replace('social_', '')} link must start with https://`);
   if (i.brand_name !== undefined && i.brand_name.trim().length < 2) throw bad('Brand name is required');
+  for (const k of ['bonus_t1_min', 'bonus_t2_min', 'referral_reward_referrer', 'referral_reward_new_user', 'referral_min_deposit']) if (i[k] !== undefined && !(Number(i[k]) >= 0 && Number(i[k]) <= 1_000_000)) throw bad(`${k} must be a number (PKR)`);
+  for (const k of ['bonus_t1_pct', 'bonus_t2_pct']) if (i[k] !== undefined && !(Number(i[k]) >= 0 && Number(i[k]) <= 50)) throw bad(`${k} must be between 0 and 50`);
+  if (i.meta_pixel_id && !/^\d{5,20}$/.test(i.meta_pixel_id)) throw bad('Meta Pixel ID must be digits only');
+  if (i.alert_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(i.alert_email)) throw bad('Alert email is not a valid address');
   const st = Object.entries(i).filter(([k]) => allowed.includes(k)).map(([k, v]) => c.env.DB.prepare(`INSERT INTO site_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=${NOW}`).bind(k, v));
   if (!st.length) throw bad('No valid settings supplied');
   await c.env.DB.batch([...st, auditStmt(c.env, me(c), 'settings.update', 'settings', null, Object.keys(i), c.get('ip'))]);
   return c.json({ ok: true });
 });
+// ── bundles (combo discounts) and review moderation
+const bundleSchema = z.object({ name: z.string().trim().min(2).max(80), discountPercent: z.number().int().min(1).max(90), active: z.boolean(), productIds: z.array(z.string().min(1)).min(2).max(6) });
+manage.get('/bundles', requirePerm('marketing.manage'), async (c) => {
+  const r = await c.env.DB.prepare('SELECT b.id,b.name,b.discount_percent,b.active,p.id product_id,p.name product_name FROM bundles b JOIN bundle_products bp ON bp.bundle_id=b.id JOIN products p ON p.id=bp.product_id ORDER BY b.created_at DESC, b.id').all<any>();
+  const m = new Map<string, any>();
+  for (const x of r.results) (m.get(x.id) ?? m.set(x.id, { id: x.id, name: x.name, discountPercent: x.discount_percent, active: !!x.active, products: [] }).get(x.id)).products.push({ id: x.product_id, name: x.product_name });
+  return c.json([...m.values()]);
+});
+const saveBundle = async (c: Context<HonoEnv>, id: string | null) => {
+  const i = await body(c, bundleSchema); const bid = id ?? uid();
+  const ids = [...new Set(i.productIds)]; if (ids.length < 2) throw bad('Pick at least two different products');
+  const ok = await c.env.DB.prepare(`SELECT COUNT(*) n FROM products WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).first<any>();
+  if (ok.n !== ids.length) throw bad('One of the products does not exist');
+  const st = id
+    ? [c.env.DB.prepare('UPDATE bundles SET name=?,discount_percent=?,active=? WHERE id=?').bind(i.name, i.discountPercent, i.active ? 1 : 0, bid), c.env.DB.prepare('DELETE FROM bundle_products WHERE bundle_id=?').bind(bid)]
+    : [c.env.DB.prepare('INSERT INTO bundles(id,name,discount_percent,active) VALUES(?,?,?,?)').bind(bid, i.name, i.discountPercent, i.active ? 1 : 0)];
+  await c.env.DB.batch([...st, ...ids.map((p) => c.env.DB.prepare('INSERT INTO bundle_products(bundle_id,product_id) VALUES(?,?)').bind(bid, p)), auditStmt(c.env, me(c), id ? 'bundle.update' : 'bundle.create', 'bundle', bid, { name: i.name, percent: i.discountPercent }, c.get('ip'))]);
+  return c.json({ id: bid }, id ? 200 : 201);
+};
+manage.post('/bundles', requirePerm('marketing.manage'), (c) => saveBundle(c, null));
+manage.put('/bundles/:id', requirePerm('marketing.manage'), (c) => saveBundle(c, c.req.param('id')));
+manage.delete('/bundles/:id', requirePerm('marketing.manage'), async (c) => { await c.env.DB.prepare('DELETE FROM bundles WHERE id=?').bind(c.req.param('id')).run(); return c.json({ ok: true }); });
+
+manage.get('/reviews', requirePerm('content.manage'), async (c) => c.json((await c.env.DB.prepare(
+  'SELECT r.id,r.rating,r.body,r.status,r.created_at,p.name product,u.name customer FROM product_reviews r JOIN products p ON p.id=r.product_id JOIN users u ON u.id=r.user_id ORDER BY r.created_at DESC LIMIT 200').all()).results));
+manage.put('/reviews/:id', requirePerm('content.manage'), async (c) => {
+  const i = await body(c, z.object({ status: z.enum(['published', 'hidden']) }));
+  const r = await c.env.DB.prepare('UPDATE product_reviews SET status=? WHERE id=?').bind(i.status, c.req.param('id')).run();
+  if (!(r as any).meta.changes) throw notFound('Review not found');
+  return c.json({ ok: true });
+});
+
 manage.put('/announcement', requirePerm('marketing.manage'), async (c) => {
   const i = await body(c, z.object({ text: z.string().max(300), active: z.boolean() }));
   await c.env.DB.batch([

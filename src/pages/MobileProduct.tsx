@@ -3,6 +3,7 @@ import { useApi, useApp } from '../lib/store';
 import { Badge, Icon, ProductArt } from '../components/ui';
 import { ProductCard } from '../components/ProductCard';
 import { pkr } from '../lib/format';
+import { BuyHelpers, RatingLine, Reviews, TrustBadges, addFundsLink } from '../components/Trust';
 
 interface Props {
   p: any; plan: any; planId: string; setPlanId: (id: string) => void;
@@ -37,7 +38,7 @@ export function MobileProductDetail({ p, plan, planId, setPlanId, input, setIn, 
         </div>
 
         <h1 className="mt-5 text-2xl font-extrabold leading-tight">{p.name}</h1>
-        <p className="mt-1.5 text-sm leading-relaxed text-slate-500">{p.shortDescription}</p>
+        <p className="mt-1.5 text-sm leading-relaxed text-slate-500">{p.shortDescription}</p><RatingLine p={p} className="mt-2 !text-sm" />
         <div className="mt-3 flex flex-wrap gap-2"><Badge status={p.inStock ? 'completed' : 'cancelled'} label={p.inStock ? 'In stock' : 'Out of stock'} /><span className="badge bg-slate-100 text-slate-600">{dTitle}</span>{p.refundEligible && <span className="badge bg-emerald-100 text-emerald-700">Refund eligible</span>}{p.demo && <span className="badge bg-amber-100 text-amber-700">Demo product</span>}</div>
 
         {plan && <div className="card mt-5 flex items-end justify-between gap-3 p-4" aria-live="polite">
@@ -66,14 +67,19 @@ export function MobileProductDetail({ p, plan, planId, setPlanId, input, setIn, 
 
         <Block title="Delivery information"><div className="card space-y-3 p-4 text-sm">
           <div className="flex gap-3"><Icon name="bolt" className="h-6 w-6 shrink-0 text-cyan2" /><div><div className="font-bold text-navy-900">{dTitle}</div><div className="text-slate-500">{dText}</div></div></div>
-          <div className="flex gap-3"><Icon name="wallet" className="h-6 w-6 shrink-0 text-cyan2" /><div><div className="font-bold text-navy-900">Pay from your wallet</div><div className="text-slate-500">{me.user ? <>Wallet balance: <b className="text-navy-900">{pkr(me.balance)}</b>{short > 0 && <> · <Link to="/dashboard/wallet?add=1" className="font-semibold text-brand">Add {pkr(short)} more</Link></>}</> : <><Link to="/login" className="font-semibold text-brand">Log in</Link> to pay from your wallet at checkout.</>}</div></div></div>
+          <div className="flex gap-3"><Icon name="wallet" className="h-6 w-6 shrink-0 text-cyan2" /><div><div className="font-bold text-navy-900">Pay from your wallet</div><div className="text-slate-500">{me.user ? <>Wallet balance: <b className="text-navy-900">{pkr(me.balance)}</b>{short > 0 && <> · <Link to={addFundsLink(short)} className="font-semibold text-brand">Add {pkr(short)} more</Link></>}</> : <><Link to="/login" className="font-semibold text-brand">Log in</Link> to pay from your wallet at checkout.</>}</div></div></div>
           <div className="flex gap-3"><Icon name="shield" className="h-6 w-6 shrink-0 text-cyan2" /><div><div className="font-bold text-navy-900">{p.refundEligible ? 'Refund eligible' : 'Not eligible for refunds'}</div><div className="text-slate-500">{p.refundEligible ? (p.refundPolicy || 'See our Refund Policy page for details.') : 'Please check the details before you buy.'}</div></div></div>
         </div></Block>
+
+        <div className="mt-4"><BuyHelpers p={p} plan={plan} /></div>
+        <div className="mt-4"><TrustBadges refund={p.refundEligible} /></div>
 
         {(p.description || p.terms) && <Block title="About this product"><div className="space-y-2">
           {p.description && <details className="card group p-4" open><summary className="cursor-pointer list-none font-bold text-navy-900">Description</summary><p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-slate-500">{p.description}</p></details>}
           {p.terms && <details className="card group p-4"><summary className="cursor-pointer list-none font-bold text-navy-900">Terms</summary><p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-slate-500">{p.terms}</p></details>}
         </div></Block>}
+
+        {p.reviews?.length > 0 && <div className="mt-6"><Reviews p={p} /></div>}
 
         {faqs.data && faqs.data.length > 0 && <Block title="FAQs"><div className="space-y-2">{faqs.data.slice(0, 6).map((f) => <details key={f.id} className="card group p-4"><summary className="flex cursor-pointer list-none items-center justify-between gap-3 font-semibold text-navy-900">{f.question}<Icon name="down" className="h-4 w-4 shrink-0 transition group-open:rotate-180" /></summary><p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-slate-500">{f.answer}</p></details>)}</div><Link to="/support" className="mt-3 inline-block text-sm font-semibold text-brand">More help & FAQs</Link></Block>}
       </div>

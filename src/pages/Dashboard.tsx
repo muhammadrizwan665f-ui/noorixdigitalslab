@@ -3,7 +3,9 @@ import { Link, useNavigate, useRouter, useSearch } from '../lib/router';
 import { useApi, useApp } from '../lib/store';
 import { api, get, post, patch, ApiError } from '../lib/api';
 import { Badge, Button, Empty, ErrorBox, Field, Icon, Loading, Pagination, Select, Table, TextArea, useAction } from '../components/ui';
-import { fmtDate, fmtDateTime, pkr, toPaisa } from '../lib/format';
+import { fmtDate, fmtDateTime, pkr, toPaisa, uuid } from '../lib/format';
+import { addFundsLink, Stars } from '../components/Trust';
+import { track } from '../lib/track';
 
 const NAV: [string, string, string][] = [['/dashboard', 'Dashboard', 'home'], ['/dashboard/wallet', 'Wallet', 'wallet'], ['/dashboard/orders', 'My Orders', 'box'], ['/dashboard/tickets', 'Support Tickets', 'ticket'], ['/dashboard/notifications', 'Notifications', 'bell'], ['/dashboard/settings', 'Profile & Security', 'cog']];
 
@@ -46,19 +48,51 @@ export function DashboardShell({ children }: { children: ReactNode }) {
 function VerifyBanner() { const { toast } = useApp(); return <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Please verify your email address.<button className="font-semibold underline" onClick={() => post('/auth/resend-verification').then(() => toast('Verification email queued')).catch((e: ApiError) => toast(e.message, 'err'))}>Resend email</button></div>; }
 const H = ({ children, right }: { children: ReactNode; right?: ReactNode }) => <div className="mb-4 flex items-center justify-between"><h1 className="text-xl font-bold sm:text-2xl">{children}</h1>{right}</div>;
 
+/** Renew in one click from the wallet; if the balance is short, go to add funds with the missing amount filled in. */
+function useRenew() {
+  const { toast, refresh } = useApp(); const nav = useNavigate(); const [busyId, setBusyId] = useState('');
+  const renew = async (itemId: string) => {
+    setBusyId(itemId);
+    try { const r = await post(`/account/order-items/${itemId}/renew`, { idempotencyKey: uuid() }); track('renew', { transaction_id: r.orderNo }); await refresh(); toast('Renewal order placed'); nav(`/dashboard/orders/${r.orderNo}?new=1`); }
+    catch (e) { const a = e as ApiError; toast(a.message, 'err'); if (a.code === 'insufficient_funds' && a.extra.shortfall) nav(addFundsLink(a.extra.shortfall)); }
+    finally { setBusyId(''); }
+  };
+  return { renew, busyId };
+}
+const daysLeft = (s: string) => Math.ceil((new Date(s.endsWith('Z') ? s : s + 'Z').getTime() - Date.now()) / 86400000);
+
+function Renewals() {
+  const { data } = useApi<any[]>('/account/renewals'); const { renew, busyId } = useRenew();
+  if (!data?.length) return null;
+  return <div className="card mt-6 border-amber-200"><div className="border-b border-slate-100 p-4"><h2 className="font-bold">Renew your subscriptions</h2><p className="text-xs text-slate-500">Renewing is one click and paid from your wallet.</p></div>
+    <ul className="divide-y divide-slate-100">{data.map((r) => { const d = daysLeft(r.expiresAt); return <li key={r.itemId} className="flex flex-wrap items-center justify-between gap-3 p-4"><div className="min-w-0"><div className="truncate font-semibold">{r.productName} <span className="font-normal text-slate-500">· {r.planName}</span></div><div className={`text-xs font-medium ${d <= 3 ? 'text-red-600' : 'text-amber-600'}`}>{d < 0 ? `Expired on ${fmtDate(r.expiresAt)}` : d === 0 ? 'Expires today' : `Expires in ${d} day${d === 1 ? '' : 's'} (${fmtDate(r.expiresAt)})`}</div></div>
+      {r.canRenew ? <button className="btn-primary btn-sm" disabled={busyId === r.itemId} onClick={() => renew(r.itemId)}>{busyId === r.itemId ? 'Renewing…' : `Renew · ${pkr(r.price)}`}</button> : <Link to={`/products/${r.slug}`} className="btn-outline btn-sm">View product</Link>}</li>; })}</ul></div>;
+}
+
+function ReferralCard() {
+  const { settings, toast } = useApp(); const on = settings.referral_enabled === '1'; const { data } = useApi<any>(on ? '/account/referral' : null);
+  if (!on || !data) return null;
+  const copy = () => navigator.clipboard?.writeText(data.link).then(() => toast('Link copied')).catch(() => toast('Copy failed', 'err'));
+  return <div className="card mt-6 p-5"><h2 className="font-bold">Invite friends, earn wallet credit</h2>
+    <p className="mt-1 text-sm text-slate-600">When a friend signs up with your link and makes their first deposit of {pkr(Number(settings.referral_min_deposit || 0) * 100)} or more, you get <b>{pkr(Number(settings.referral_reward_referrer || 0) * 100)}</b>{Number(settings.referral_reward_new_user) > 0 && <> and they get <b>{pkr(Number(settings.referral_reward_new_user) * 100)}</b></>} in your wallets.</p>
+    <div className="mt-3 flex gap-2"><input readOnly aria-label="Your referral link" className="input font-mono text-xs" value={data.link} onFocus={(e) => e.currentTarget.select()} /><button className="btn-dark btn-sm" onClick={copy}>Copy</button></div>
+    <p className="mt-2 text-xs text-slate-500">{data.joined} joined · {data.rewarded} rewarded · {pkr(data.earned)} earned</p></div>;
+}
+
 export function Overview() {
   const { data, loading, error, reload } = useApi<any>('/account/overview'); const { me } = useApp();
   if (loading) return <Loading />; if (error || !data) return <ErrorBox message={error} retry={reload} />;
   const Stat = ({ icon, label, value, to }: any) => <Link to={to} className="card flex items-center gap-4 p-5 transition hover:-translate-y-0.5 hover:border-brand/40 hover:shadow-lift"><span className="grid h-12 w-12 place-items-center rounded-xl bg-brand-50 text-brand"><Icon name={icon} /></span><div><div className="text-xs font-medium text-slate-500">{label}</div><div className="text-2xl font-extrabold tracking-tight text-navy-900">{value}</div></div></Link>;
   return <><H>Welcome, {me.user?.name.split(' ')[0]}</H>
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"><Stat icon="wallet" label="Wallet balance" value={pkr(data.balance)} to="/dashboard/wallet" /><Stat icon="box" label="Total orders" value={data.totalOrders} to="/dashboard/orders" /><Stat icon="chart" label="Total spent" value={pkr(data.totalSpent)} to="/dashboard/orders" /><Stat icon="ticket" label="Open tickets" value={data.openTickets} to="/dashboard/tickets" /></div>
+    <Renewals /><ReferralCard />
     <div className="card mt-6"><div className="flex items-center justify-between border-b border-slate-100 p-4"><h2 className="font-bold">Recent orders</h2><Link to="/dashboard/orders" className="text-sm font-semibold text-brand">View all →</Link></div>
       {data.recentOrders.length === 0 ? <Empty title="No orders yet" hint="Your purchases will appear here." action={<Link to="/products" className="btn-primary btn-sm">Browse products</Link>} /> : <Table head={['Order', 'Items', 'Total', 'Status', 'Date']}>{data.recentOrders.map((o: any) => <tr key={o.order_no}><td className="td"><Link to={`/dashboard/orders/${o.order_no}`} className="font-semibold text-brand">{o.order_no}</Link></td><td className="td">{o.first_item}{o.item_count > 1 && ` +${o.item_count - 1}`}</td><td className="td">{pkr(o.total)}</td><td className="td"><Badge status={o.status} /></td><td className="td text-slate-500">{fmtDate(o.created_at)}</td></tr>)}</Table>}</div></>;
 }
 
-function AddFunds({ onDone, initialOpen }: { onDone: () => void; initialOpen: boolean }) {
-  const { toast, refresh } = useApp(); const methods = useApi<any[]>('/public/payment-methods');
-  const [open, setOpen] = useState(initialOpen); const [amount, setAmount] = useState(''); const [code, setCode] = useState(''); const [ref, setRef] = useState(''); const [sender, setSender] = useState(''); const [file, setFile] = useState<File | null>(null); const { busy, run } = useAction(); const [err, setErr] = useState('');
+function AddFunds({ onDone, initialOpen, initialAmount = '' }: { onDone: () => void; initialOpen: boolean; initialAmount?: string }) {
+  const { toast, refresh, settings } = useApp(); const methods = useApi<any[]>('/public/payment-methods');
+  const [open, setOpen] = useState(initialOpen); const [amount, setAmount] = useState(/^\d{1,7}$/.test(initialAmount) ? initialAmount : ''); const [code, setCode] = useState(''); const [ref, setRef] = useState(''); const [sender, setSender] = useState(''); const [file, setFile] = useState<File | null>(null); const { busy, run } = useAction(); const [err, setErr] = useState('');
   const m = methods.data?.find((x) => x.code === (code || methods.data?.[0]?.code));
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setErr(''); if (!m) return;
@@ -68,13 +102,16 @@ function AddFunds({ onDone, initialOpen }: { onDone: () => void; initialOpen: bo
         let proofKey: string | null = null;
         if (file) { const fd = new FormData(); fd.set('file', file); proofKey = (await api('POST', '/account/uploads/proof', fd)).key; }
         await post('/account/deposits', { methodCode: m.code, amount: paisa, reference: ref, senderName: sender || undefined, proofKey });
-        setAmount(''); setRef(''); setSender(''); setFile(null); setOpen(false); toast('Deposit submitted — we will verify it shortly'); onDone(); refresh();
+        track('add_funds', { value: paisa / 100 }); setAmount(''); setRef(''); setSender(''); setFile(null); setOpen(false); toast('Deposit submitted — we will verify it shortly'); onDone(); refresh();
       } catch (x) { setErr((x as ApiError).message); }
     });
   };
+  const tiers = settings.bonus_enabled === '1' ? [[Number(settings.bonus_t2_min), Number(settings.bonus_t2_pct)], [Number(settings.bonus_t1_min), Number(settings.bonus_t1_pct)]].filter(([min, pct]) => min > 0 && pct > 0) : [];
+  const typed = Number(amount); const hit = tiers.find(([min]) => typed >= min);
   if (!open) return <button className="btn-primary" onClick={() => setOpen(true)}><Icon name="plus" className="h-4 w-4" />Add Funds</button>;
   return (
     <div className="card mt-4 p-5"><div className="flex items-center justify-between"><h2 className="font-bold">Add funds</h2><button className="text-sm text-slate-500" onClick={() => setOpen(false)}>Close</button></div>
+      {tiers.length > 0 && <p className="mt-3 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">Bonus: {[...tiers].reverse().map(([min, pct]) => `add ${pkr(min * 100)}+ and get ${pct}% extra`).join(' · ')}.{hit && typed > 0 && <b> You will receive {pkr(Math.floor(typed * 100 * Math.min(hit[1], 50) / 100))} bonus with this deposit.</b>}</p>}
       {methods.loading ? <Loading /> : !methods.data?.length ? <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Deposit methods have not been set up yet. Please contact support on WhatsApp.</p> : (
         <form onSubmit={submit} className="mt-4 grid gap-5 lg:grid-cols-2">
           <div className="space-y-4"><div><span className="label">Amount (PKR)</span><div className="mb-2 flex flex-wrap gap-2">{[500, 1000, 2000, 5000].map((v) => <button type="button" key={v} onClick={() => setAmount(String(v))} className={`btn-outline btn-sm ${amount === String(v) ? '!border-brand !text-brand' : ''}`}>Rs. {v.toLocaleString()}</button>)}</div><input className="input" type="number" min="1" step="1" required value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Amount in PKR" /></div>
@@ -82,7 +119,7 @@ function AddFunds({ onDone, initialOpen }: { onDone: () => void; initialOpen: bo
             {m && <div className="rounded-lg border border-brand/20 bg-brand-50 p-4 text-sm"><div className="font-semibold text-navy-900">Send payment to</div><div className="mt-1">{m.accountTitle}</div><div className="font-mono text-base font-bold">{m.accountNumber}</div><p className="mt-2 text-slate-600">{m.instructions}</p></div>}</div>
           <div className="space-y-4"><Field label="Transaction ID (TID)" required minLength={4} value={ref} onChange={(e) => setRef(e.target.value)} /><Field label="Sender name / account (optional)" value={sender} onChange={(e) => setSender(e.target.value)} />
             <label className="block"><span className="label">Payment screenshot (optional, PNG/JPG/PDF ≤ 3MB)</span><input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-2" /></label>
-            {err && <p role="alert" className="text-sm text-red-600">{err}</p>}<Button loading={busy} className="btn-primary w-full">Submit for verification</Button><p className="text-xs text-slate-500">Funds are added after an admin verifies your payment.</p></div>
+            {err && <p role="alert" className="text-sm text-red-600">{err}</p>}<Button loading={busy} className="btn-primary w-full">Submit for verification</Button><p className="text-xs text-slate-500">Funds are added after an admin verifies your payment.{settings.deposit_eta ? ` ${settings.deposit_eta}` : ''}</p></div>
         </form>)}
     </div>
   );
@@ -93,7 +130,7 @@ export function Wallet() {
   if (loading && !data) return <Loading />; if (error || !data) return <ErrorBox message={error} retry={reload} />;
   return <><H>Wallet</H>
     <div className="card flex flex-wrap items-center justify-between gap-4 bg-gradient-to-r from-navy-900 to-navy-700 p-6 text-white"><div><div className="text-sm text-slate-300">Available balance</div><div className="text-3xl font-extrabold">{pkr(data.balance)}</div></div></div>
-    <div className="mt-4"><AddFunds initialOpen={sp.get('add') === '1'} onDone={() => { reload(); refresh(); }} /></div>
+    <div className="mt-4"><AddFunds initialOpen={sp.get('add') === '1'} initialAmount={sp.get('amount') ?? ''} onDone={() => { reload(); refresh(); }} /></div>
     <div className="card mt-6"><h2 className="border-b border-slate-100 p-4 font-bold">Deposit requests</h2>{data.deposits.length === 0 ? <Empty title="No deposits yet" /> : <Table head={['Date', 'Method', 'Amount', 'TID', 'Status', 'Note']}>{data.deposits.map((d: any) => <tr key={d.id}><td className="td text-slate-500">{fmtDateTime(d.created_at)}</td><td className="td capitalize">{d.method_code.replace('_', ' ')}</td><td className="td font-semibold">{pkr(d.amount)}</td><td className="td font-mono text-xs">{d.payment_reference}</td><td className="td"><Badge status={d.status} /></td><td className="td text-slate-500">{d.review_note ?? ''}</td></tr>)}</Table>}</div>
     <div className="card mt-6"><h2 className="border-b border-slate-100 p-4 font-bold">Transaction history</h2>{data.transactions.length === 0 ? <Empty title="No transactions yet" /> : <><Table head={['Date', 'Type', 'Details', 'Amount', 'Balance']}>{data.transactions.map((t: any) => <tr key={t.id}><td className="td text-slate-500">{fmtDateTime(t.created_at)}</td><td className="td capitalize">{t.kind}</td><td className="td text-slate-600">{t.note}</td><td className={`td font-semibold ${t.amount > 0 ? 'text-emerald-600' : 'text-slate-800'}`}>{t.amount > 0 ? '+' : '−'}{pkr(Math.abs(t.amount))}</td><td className="td">{pkr(t.balance_after)}</td></tr>)}</Table><div className="px-4 pb-4"><Pagination page={page} total={data.total} pageSize={10} onChange={setPage} /></div></>}</div></>;
 }
@@ -105,6 +142,7 @@ export function Orders() {
 }
 
 export function OrderDetail({ orderNo }: { orderNo: string }) {
+  const { renew, busyId } = useRenew(); const [rateFor, setRateFor] = useState(''); const [stars, setStars] = useState(5); const [text, setText] = useState('');
   const { data: o, loading, error, reload } = useApi<any>('/account/orders/' + orderNo); const sp = useSearch(); const { toast } = useApp(); const { busy, run } = useAction(); const [reason, setReason] = useState(''); const [refundFor, setRefundFor] = useState('');
   if (loading) return <Loading />; if (error || !o) return <ErrorBox message={error} />;
   const copy = (t: string) => navigator.clipboard?.writeText(t).then(() => toast('Copied')).catch(() => toast('Copy failed', 'err'));
@@ -115,8 +153,10 @@ export function OrderDetail({ orderNo }: { orderNo: string }) {
       const rf = o.refunds.find((r: any) => r.order_item_id === i.id && r.status !== 'rejected');
       return <div key={i.id} className="card p-5"><div className="flex flex-wrap items-start justify-between gap-3"><div><div className="font-bold">{i.product_name}</div><div className="text-sm text-slate-500">{i.plan_name} · {pkr(i.paid)}</div>{Object.entries(i.customer_input).map(([k, v]) => <div key={k} className="text-xs text-slate-500">{k.replace(/_/g, ' ')}: {String(v)}</div>)}</div><Badge status={i.status} /></div>
         {i.deliveries.map((d: any) => <div key={d.id} className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50/60 p-4"><div className="mb-1 text-xs font-semibold uppercase text-emerald-700">Delivery details</div>{d.content && <div className="flex items-start gap-2"><pre className="flex-1 whitespace-pre-wrap break-all font-mono text-sm">{d.content}</pre><button className="btn-outline btn-sm" onClick={() => copy(d.content)}>Copy</button></div>}{d.hasFile && <a className="btn-primary btn-sm mt-2" href={`/api/files/download?key=${encodeURIComponent(d.fileKey)}`}><Icon name="download" className="h-4 w-4" />Download {d.fileName ?? 'file'}</a>}{d.note && <p className="mt-2 text-xs text-slate-600">{d.note}</p>}</div>)}
+        {i.status === 'completed' && i.expires_at && (() => { const d = daysLeft(i.expires_at); return <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 p-3 text-sm"><span className={d < 0 ? 'font-semibold text-red-600' : d <= 3 ? 'font-semibold text-amber-600' : 'text-slate-600'}>{d < 0 ? 'Expired on' : 'Valid until'} {fmtDate(i.expires_at)}</span><button className="btn-primary btn-sm" disabled={busyId === i.id} onClick={() => renew(i.id)}>{busyId === i.id ? 'Renewing…' : 'Renew now'}</button></div>; })()}
         {i.status === 'processing' && <p className="mt-4 rounded-lg bg-blue-50 p-3 text-sm text-blue-800">Being processed. {i.delivery_type === 'manual' ? 'Manual delivery usually completes within the time stated on the product.' : ''}</p>}
-        <div className="mt-4 flex flex-wrap gap-2">{rf ? <Badge status={rf.status} label={`Refund ${rf.status}`} /> : i.refund_eligible && ['processing', 'completed'].includes(i.status) ? <button className="btn-outline btn-sm" onClick={() => setRefundFor(refundFor === i.id ? '' : i.id)}>Request refund</button> : null}<Link to={`/dashboard/tickets?new=1&order=${o.orderNo}`} className="btn-ghost btn-sm">Get help</Link></div>
+        <div className="mt-4 flex flex-wrap gap-2">{i.status === 'completed' && !i.reviewed && <button className="btn-outline btn-sm" onClick={() => setRateFor(rateFor === i.id ? '' : i.id)}>Rate this product</button>}{rf ? <Badge status={rf.status} label={`Refund ${rf.status}`} /> : i.refund_eligible && ['processing', 'completed'].includes(i.status) ? <button className="btn-outline btn-sm" onClick={() => setRefundFor(refundFor === i.id ? '' : i.id)}>Request refund</button> : null}<Link to={`/dashboard/tickets?new=1&order=${o.orderNo}`} className="btn-ghost btn-sm">Get help</Link></div>
+        {rateFor === i.id && <div className="mt-3 space-y-2 rounded-lg border border-slate-200 p-3"><div className="flex items-center gap-1" role="radiogroup" aria-label="Your rating">{[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" role="radio" aria-checked={stars === n} aria-label={`${n} star${n > 1 ? 's' : ''}`} onClick={() => setStars(n)} className="p-0.5"><Stars avg={n <= stars ? 5 : 0} size="h-7 w-7" /></button>)}</div><TextArea label="Your review (optional)" maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} /><Button loading={busy} className="btn-primary btn-sm" onClick={() => run(async () => { await post('/account/reviews', { orderItemId: i.id, rating: stars, body: text }); setRateFor(''); setText(''); reload(); }, 'Thanks for your review')}>Submit review</Button></div>}
         {refundFor === i.id && <div className="mt-3 space-y-2"><TextArea label="Why do you want a refund?" value={reason} onChange={(e) => setReason(e.target.value)} /><Button loading={busy} className="btn-primary btn-sm" onClick={() => run(async () => { await post(`/account/order-items/${i.id}/refund`, { reason }); setRefundFor(''); setReason(''); reload(); }, 'Refund request sent')}>Submit request</Button></div>}</div>; })}</div>
     <div className="mt-4 grid gap-4 lg:grid-cols-2"><div className="card p-5"><h2 className="font-bold">Payment</h2><dl className="mt-3 space-y-1 text-sm"><div className="flex justify-between"><dt className="text-slate-500">Subtotal</dt><dd>{pkr(o.subtotal)}</dd></div>{o.discount > 0 && <div className="flex justify-between"><dt className="text-slate-500">Discount {o.couponCode && `(${o.couponCode})`}</dt><dd>−{pkr(o.discount)}</dd></div>}<div className="flex justify-between font-bold"><dt>Total paid (wallet)</dt><dd>{pkr(o.total)}</dd></div></dl></div>
       <div className="card p-5"><h2 className="font-bold">Order tracking</h2><ol className="mt-3 space-y-3 border-l-2 border-brand/30 pl-4">{o.events.map((e: any, k: number) => <li key={k} className="relative text-sm"><span className="absolute -left-[22px] top-1.5 h-2.5 w-2.5 rounded-full bg-brand" /><div className="font-medium">{e.message}</div><div className="text-xs text-slate-500">{fmtDateTime(e.created_at)}</div></li>)}</ol></div></div></>;

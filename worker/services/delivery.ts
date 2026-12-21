@@ -1,7 +1,7 @@
 import type { Env } from '../types';
 import { decryptSecret, encryptSecret, uid } from '../lib/crypto';
 import { AppError, bad, conflict, notFound } from '../lib/http';
-import { auditStmt, notifyStmt } from '../lib/notify';
+import { auditStmt, emailUser, notifyStmt } from '../lib/notify';
 import { balanceDeltaStmt, ledgerAfterUpdateStmt } from './wallet';
 import { NOW, RECOMPUTE_ORDER_SQL } from './sql';
 
@@ -25,6 +25,8 @@ export async function deliverItem(env: Env, itemId: string, actorId: string | nu
   if (actorId) stmts.push(auditStmt(env, actorId, 'order.deliver', 'order_item', itemId, { order: it.order_no }, ip));
   const [r] = await env.DB.batch(stmts);
   if (!(r as any).meta.changes) throw conflict('This item was already handled', 'invalid_state');
+  // The email never contains the delivered login or key; the customer opens it in the dashboard.
+  await emailUser(env, it.user_id, `Your ${it.product_name} is ready`, `Your order ${it.order_no} (${it.product_name}) has been delivered. Open it here: ${env.SITE_URL}/dashboard/orders/${it.order_no}`);
 }
 
 export async function markItemFailed(env: Env, itemId: string, actorId: string | null, ip: string | null, reason: string) {

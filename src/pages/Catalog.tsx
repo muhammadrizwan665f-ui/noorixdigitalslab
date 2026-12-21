@@ -4,6 +4,8 @@ import { useApi, useApp } from '../lib/store';
 import { Badge, ErrorBox, Icon, Loading, Pagination, ProductArt, Empty } from '../components/ui';
 import { ProductCard } from '../components/ProductCard';
 import { pkr } from '../lib/format';
+import { track } from '../lib/track';
+import { BuyHelpers, RatingLine, Reviews, TrustBadges } from '../components/Trust';
 import { useSeo, useNoindex } from '../lib/seo';
 import { CATEGORY_COPY, GENERIC_CATEGORY_INTRO } from '../content/categories';
 
@@ -73,6 +75,7 @@ export function ProductDetail({ slug }: { slug: string }) {
   const { addToCart, setInput, me, toast, settings, brand } = useApp(); const nav = useNavigate();
   const [planId, setPlanId] = useState(''); const [input, setIn] = useState<Record<string, string>>({}); const [tab, setTab] = useState('description'); const [err, setErr] = useState('');
   useEffect(() => { if (p) { setPlanId(p.plans.find((x: any) => x.inStock)?.id ?? p.plans[0]?.id ?? ''); } }, [p]);
+  useEffect(() => { if (p) track('view_item', { item_id: p.id, item_name: p.name, value: Math.min(...p.plans.map((x: any) => x.price)) / 100 }); }, [p?.id]);
   useSeo(p ? (p.seoTitle || `${p.name} Price in Pakistan — Buy Online | ${brand.name}`).slice(0, 70) : undefined, p ? (p.seoDescription || `${p.shortDescription || p.name} From ${pkr(Math.min(...p.plans.map((x: any) => x.price)))}.`).slice(0, 158) : undefined);
   useNoindex(!loading && (!!error || !p));
   if (loading) return <Loading />; if (error || !p) return <div className="container-x py-10"><ErrorBox message={error || 'Product not found'} /></div>;
@@ -81,9 +84,8 @@ export function ProductDetail({ slug }: { slug: string }) {
     for (const f of p.inputFields) if (f.required && !(input[f.key] ?? '').trim()) { setErr(`${f.label} is required`); return null; }
     setErr(''); return { planId: plan.id, productId: p.id, productName: p.name, planName: plan.name, price: plan.price, brandColor: p.brandColor, inputFields: p.inputFields, input };
   };
-  const add = (buy: boolean) => { const l = line(); if (!l) return; addToCart(l); if (buy) nav('/cart'); else toast('Added to cart'); };
-  const wa = settings.whatsapp || '923154429417';
-  void setInput; void me;
+  const add = (buy: boolean) => { const l = line(); if (!l) return; addToCart(l); track('add_to_cart', { item_id: p.id, item_name: `${p.name} — ${plan.name}`, value: plan.price / 100 }); if (buy) nav('/cart'); else toast('Added to cart'); };
+  void setInput; void settings; void me;
   if (isMobile) return <MobileProductDetail p={p} plan={plan} planId={planId} setPlanId={setPlanId} input={input} setIn={setIn} err={err} add={add} />;
   return (
     <div className="container-x py-8">
@@ -92,12 +94,13 @@ export function ProductDetail({ slug }: { slug: string }) {
         <div className="space-y-6">
           <div className="card flex flex-col gap-5 p-6 sm:flex-row">
             <ProductArt name={p.name} color={p.brandColor} imageUrl={p.imageUrl} size="h-28 w-28" text="text-4xl" />
-            <div><h1 className="text-2xl font-bold">{p.name}</h1><p className="mt-1 text-slate-600">{p.shortDescription}</p>
+            <div><h1 className="text-2xl font-bold">{p.name}</h1><p className="mt-1 text-slate-600">{p.shortDescription}</p><RatingLine p={p} className="mt-2 !text-sm" />
               <div className="mt-3 flex flex-wrap gap-2"><Badge status={p.inStock ? 'completed' : 'cancelled'} label={p.inStock ? 'In stock' : 'Out of stock'} /><span className="badge bg-slate-100 text-slate-600">{p.deliveryType === 'automatic' ? 'Instant delivery' : p.deliveryType === 'api' ? 'Automated delivery' : 'Delivered by our team'}</span>{p.refundEligible && <span className="badge bg-emerald-100 text-emerald-700">Refund eligible</span>}{p.demo && <span className="badge bg-amber-100 text-amber-700">Demo product</span>}</div>
               <ul className="mt-4 space-y-1 text-sm text-slate-700">{p.features.map((f: string) => <li key={f} className="flex gap-2"><Icon name="check" className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />{f}</li>)}</ul></div>
           </div>
           <div className="card"><div className="flex gap-1 border-b border-slate-200 px-4" role="tablist">{['description', 'terms', 'refund'].map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`border-b-2 px-3 py-3 text-sm font-semibold capitalize ${tab === t ? 'border-brand text-brand' : 'border-transparent text-slate-500'}`}>{t === 'refund' ? 'Refund policy' : t}</button>)}</div>
             <div className="whitespace-pre-line p-5 text-sm leading-relaxed text-slate-700">{tab === 'description' ? p.description || p.shortDescription : tab === 'terms' ? p.terms || 'No special terms.' : p.refundEligible ? (p.refundPolicy || 'Refund eligible — see our Refund Policy page.') : 'This product is not eligible for refunds.'}</div></div>
+          <Reviews p={p} />
           {p.related.length > 0 && <div><h2 className="mb-3 text-lg font-bold">Related products</h2><div className="grid grid-cols-2 gap-3 md:grid-cols-4">{p.related.map((r: any) => <ProductCard key={r.id} p={r} />)}</div></div>}
         </div>
         <aside className="lg:sticky lg:top-24 lg:self-start"><div className="card space-y-4 p-5">
@@ -109,7 +112,8 @@ export function ProductDetail({ slug }: { slug: string }) {
           {err && <p className="text-sm text-red-600" role="alert">{err}</p>}
           <button className="btn-primary w-full py-3" disabled={!plan?.inStock} onClick={() => add(true)}>Buy Now · {plan && pkr(plan.price)}</button>
           <button className="btn-outline w-full" disabled={!plan?.inStock} onClick={() => add(false)}><Icon name="cart" className="h-4 w-4" />Add to Cart</button>
-          <a className="btn-ghost w-full text-emerald-700" target="_blank" rel="noopener noreferrer" href={`https://wa.me/${wa}?text=${encodeURIComponent(`Hi, I have a question about ${p.name}`)}`}><Icon name="whatsapp" className="h-4 w-4" />Ask on WhatsApp</a>
+          <BuyHelpers p={p} plan={plan} />
+          <TrustBadges refund={p.refundEligible} />
         </div></aside>
       </div>
     </div>

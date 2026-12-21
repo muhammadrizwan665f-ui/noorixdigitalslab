@@ -1,7 +1,8 @@
 import type { Env } from '../types';
 import { uid } from '../lib/crypto';
 import { AppError, bad, conflict, notFound } from '../lib/http';
-import { auditStmt, notifyStmt } from '../lib/notify';
+import { auditStmt, emailUser, getSettings, notifyStmt } from '../lib/notify';
+import { computeBonus, referralPayout, rewardStatements } from './rewards';
 import { NOW } from './sql';
 
 export async function getBalance(env: Env, userId: string): Promise<number> {
@@ -38,10 +39,22 @@ export async function createDeposit(env: Env, userId: string, i: { methodCode: s
   return id;
 }
 
-export async function approveDeposit(env: Env, depositId: string, adminId: string, ip: string | null, note?: string) {
+export async function approveDeposit(env: Env, depositId: string, adminId: string, ip: string | null, note?: string, skipReferral = false) {
   const d = await env.DB.prepare('SELECT * FROM deposits WHERE id=?').bind(depositId).first<any>();
   if (!d) throw notFound('Deposit not found');
   if (d.status !== 'pending') throw conflict(`Deposit is already ${d.status}`, 'already_reviewed');
+  const s = await getSettings(env);
+  const { bonus } = computeBonus(s, d.amount);
+  const ref = skipReferral ? null : await referralPayout(env, s, d);
+  const extra: D1PreparedStatement[] = [];
+  // Rewards are ordinary ledger rows (kind 'adjustment') keyed by deposit / referred customer, so each can only ever be paid once.
+  if (bonus > 0) extra.push(...rewardStatements(env, d.user_id, bonus, 'deposit_bonus', depositId, `Top-up bonus on PKR ${d.amount / 100} deposit`, adminId));
+  if (ref) {
+    if (ref.referrer > 0) extra.push(...rewardStatements(env, ref.referrerId, ref.referrer, 'referral_reward', d.user_id, 'Referral reward: your friend made their first deposit', adminId),
+      notifyStmt(env, ref.referrerId, 'wallet', 'Referral reward received', `PKR ${ref.referrer / 100} was added to your wallet because your friend made their first deposit.`, '/dashboard/wallet'));
+    if (ref.newUser > 0) extra.push(...rewardStatements(env, d.user_id, ref.newUser, 'referral_welcome', d.user_id, 'Welcome reward for joining through a friend', adminId));
+  }
+  const total = d.amount + bonus + (ref?.newUser ?? 0);
   try {
     await env.DB.batch([
       env.DB.prepare(`UPDATE deposits SET status='approved', reviewed_by=?, review_note=?, reviewed_at=${NOW} WHERE id=? AND status='pending'`).bind(adminId, note ?? null, depositId),
@@ -51,14 +64,19 @@ export async function approveDeposit(env: Env, depositId: string, adminId: strin
          SELECT ?, d.user_id, 'deposit', d.amount, w.balance + d.amount, 'deposit', d.id, ?, ? FROM deposits d JOIN wallet_accounts w ON w.user_id=d.user_id
          WHERE d.id=? AND d.status='approved' AND d.reviewed_by=?`).bind(uid(), `Deposit via ${d.method_code}`, adminId, depositId, adminId),
       env.DB.prepare(`UPDATE wallet_accounts SET balance = balance + (SELECT amount FROM deposits WHERE id=?), updated_at=${NOW} WHERE user_id=?`).bind(depositId, d.user_id),
-      notifyStmt(env, d.user_id, 'deposit', 'Deposit approved', `PKR ${d.amount / 100} was added to your wallet.`, '/dashboard/wallet'),
-      auditStmt(env, adminId, 'deposit.approve', 'deposit', depositId, { amount: d.amount, user: d.user_id }, ip),
+      ...extra,
+      notifyStmt(env, d.user_id, 'deposit', 'Deposit approved', `PKR ${d.amount / 100} was added to your wallet${bonus > 0 ? ` plus a PKR ${bonus / 100} bonus` : ''}${ref?.newUser ? ` and a PKR ${ref.newUser / 100} welcome reward` : ''}.`, '/dashboard/wallet'),
+      auditStmt(env, adminId, 'deposit.approve', 'deposit', depositId, { amount: d.amount, bonus, referral: ref ? { referrer: ref.referrerId, referrerAmount: ref.referrer, newUserAmount: ref.newUser } : null, user: d.user_id }, ip),
     ]);
   } catch (e) {
     const cur = await env.DB.prepare('SELECT status FROM deposits WHERE id=?').bind(depositId).first<any>();
-    if (cur?.status !== 'pending' || String((e as Error).message).includes('UNIQUE')) throw conflict('Deposit was already reviewed', 'already_reviewed');
+    const dup = String((e as Error).message).includes('UNIQUE');
+    // A referral reward that was already paid (two first deposits approved at the same moment) must not block this deposit: retry without it.
+    if (cur?.status === 'pending' && dup && ref) return approveDeposit(env, depositId, adminId, ip, note, true);
+    if (cur?.status !== 'pending' || dup) throw conflict('Deposit was already reviewed', 'already_reviewed');
     throw e;
   }
+  await emailUser(env, d.user_id, 'Your deposit was approved', `PKR ${total / 100} is now in your wallet${bonus > 0 ? ` (including a PKR ${bonus / 100} bonus)` : ''}. You can shop now: ${env.SITE_URL}/products`);
 }
 
 export async function rejectDeposit(env: Env, depositId: string, adminId: string, ip: string | null, note: string) {
@@ -70,6 +88,7 @@ export async function rejectDeposit(env: Env, depositId: string, adminId: string
     auditStmt(env, adminId, 'deposit.reject', 'deposit', depositId, { note }, ip),
   ]);
   if (!(r as any).meta.changes) throw conflict('Deposit was already reviewed', 'already_reviewed');
+  await emailUser(env, d.user_id, 'Your deposit could not be verified', `${note || 'We could not verify your payment.'}\n\nPlease check the transaction ID and submit it again, or message us on WhatsApp.`);
 }
 
 /** Manual adjustment (positive = credit, negative = debit). Never lets the balance go below zero. */

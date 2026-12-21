@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { HonoEnv } from '../types';
-import { AppError, body, bad, notFound, parse } from '../lib/http';
+import { AppError, body, bad, conflict, notFound, parse } from '../lib/http';
 import { requireAuth, can } from '../lib/auth';
 import { rateLimit } from '../lib/ratelimit';
 import { PROOF_TYPES, IMAGES, serveObject, storeUpload } from '../lib/files';
@@ -10,7 +10,10 @@ import { createDeposit } from '../services/wallet';
 import { dispatchProvider } from '../services/providers';
 import { loadDeliveries, requestRefund } from '../services/delivery';
 import { randomCode, uid } from '../lib/crypto';
-import { notifyStmt } from '../lib/notify';
+import { alertStaff, notifyStmt } from '../lib/notify';
+import { background } from '../lib/background';
+import { listRenewals } from '../services/renewals';
+import { ensureReferralCode, referralStats } from '../services/rewards';
 import { NOW } from '../services/sql';
 
 export const account = new Hono<HonoEnv>();
@@ -60,6 +63,7 @@ account.post('/deposits', async (c) => {
   await rateLimit(c.env, `dep:${u.id}`, 10, 3600);
   if (i.proofKey && !i.proofKey.startsWith(`proofs/${u.id}/`)) throw bad('Invalid proof file');
   const id = await createDeposit(c.env, u.id, i);
+  await background(c, alertStaff(c.env, 'New deposit to verify', `${u.name} sent PKR ${i.amount / 100} via ${i.methodCode.replace('_', ' ')} (TID ${i.reference.trim()}). Approving it quickly keeps customers shopping.`, '/admin/deposits'));
   return c.json({ id }, 201);
 });
 
@@ -76,6 +80,10 @@ account.post('/orders', async (c) => {
     const job = dispatchProvider(c.env, id).catch((e) => console.error('provider dispatch failed', e));
     let ctx: ExecutionContext | null = null; try { ctx = c.executionCtx; } catch { /* no ExecutionContext (tests) */ }
     if (ctx) ctx.waitUntil(job); else await job;
+  }
+  if (!r.replay) {
+    const waiting = await c.env.DB.prepare("SELECT COUNT(*) n FROM order_items WHERE order_id=? AND status='processing' AND delivery_type='manual'").bind(r.orderId).first<any>();
+    if (waiting?.n) await background(c, alertStaff(c.env, 'New order to deliver', `${u.name} placed order ${r.orderNo} with ${waiting.n} item(s) waiting for manual delivery.`, `/admin/orders/${r.orderNo}`));
   }
   return c.json({ orderId: r.orderId, orderNo: r.orderNo, replay: r.replay }, r.replay ? 200 : 201);
 });
@@ -94,7 +102,9 @@ account.get('/orders/:orderNo', async (c) => {
   const u = c.get('user')!;
   const o = await c.env.DB.prepare('SELECT * FROM orders WHERE order_no=? AND user_id=?').bind(c.req.param('orderNo'), u.id).first<any>();
   if (!o) throw notFound('Order not found');
-  const items = (await c.env.DB.prepare('SELECT id,product_id,product_name,plan_name,unit_price,discount,paid,delivery_type,refund_eligible,customer_input,status,created_at,completed_at FROM order_items WHERE order_id=?').bind(o.id).all<any>()).results;
+  const items = (await c.env.DB.prepare(`SELECT i.id,i.product_id,i.plan_id,i.product_name,i.plan_name,i.unit_price,i.discount,i.paid,i.delivery_type,i.refund_eligible,i.customer_input,i.status,i.created_at,i.completed_at,i.expires_at,
+    (SELECT slug FROM products WHERE id=i.product_id) slug,
+    EXISTS(SELECT 1 FROM product_reviews r WHERE r.user_id=? AND r.product_id=i.product_id) reviewed FROM order_items i WHERE i.order_id=?`).bind(u.id, o.id).all<any>()).results;
   const dl = await loadDeliveries(c.env, items.map((i) => i.id));
   const events = (await c.env.DB.prepare('SELECT kind,message,created_at FROM order_events WHERE order_id=? ORDER BY created_at, rowid').bind(o.id).all()).results;
   const refunds = (await c.env.DB.prepare('SELECT id,order_item_id,amount,status,reason,review_note,created_at FROM refunds WHERE order_id=?').bind(o.id).all()).results;
@@ -102,6 +112,46 @@ account.get('/orders/:orderNo', async (c) => {
     orderNo: o.order_no, status: o.status, subtotal: o.subtotal, discount: o.discount, total: o.total, couponCode: o.coupon_code, createdAt: o.created_at, completedAt: o.completed_at,
     items: items.map((i) => ({ ...i, customer_input: JSON.parse(i.customer_input), deliveries: dl.get(i.id) ?? [] })), events, refunds,
   });
+});
+
+// ── renewals
+account.get('/renewals', async (c) => c.json(await listRenewals(c.env, c.get('user')!.id)));
+/** One-click renewal: buys the same plan again with the same details, paid from the wallet. Needs enough balance; otherwise the client sends the customer to add funds. */
+account.post('/order-items/:id/renew', async (c) => {
+  const u = c.get('user')!;
+  const i = await body(c, z.object({ idempotencyKey: z.string().min(8).max(80) }));
+  await rateLimit(c.env, `renew:${u.id}`, 20, 3600);
+  const it = await c.env.DB.prepare("SELECT i.plan_id, i.customer_input FROM order_items i JOIN orders o ON o.id=i.order_id WHERE i.id=? AND o.user_id=? AND i.status IN ('completed','processing')").bind(c.req.param('id'), u.id).first<any>();
+  if (!it) throw notFound('Order item not found');
+  const r = await placeOrder(c.env, u, { items: [{ planId: it.plan_id, input: JSON.parse(it.customer_input || '{}') }], couponCode: null, idempotencyKey: i.idempotencyKey, note: 'Renewal' });
+  for (const id of r.apiItemIds) await background(c, dispatchProvider(c.env, id));
+  if (!r.replay) {
+    const waiting = await c.env.DB.prepare("SELECT COUNT(*) n FROM order_items WHERE order_id=? AND status='processing' AND delivery_type='manual'").bind(r.orderId).first<any>();
+    if (waiting?.n) await background(c, alertStaff(c.env, 'Renewal order to deliver', `${u.name} renewed with order ${r.orderNo}.`, `/admin/orders/${r.orderNo}`));
+  }
+  return c.json({ orderId: r.orderId, orderNo: r.orderNo, replay: r.replay }, r.replay ? 200 : 201);
+});
+
+// ── reviews (only customers who received the product can review it, once per product)
+account.post('/reviews', async (c) => {
+  const u = c.get('user')!;
+  const i = await body(c, z.object({ orderItemId: z.string().min(1), rating: z.number().int().min(1).max(5), body: z.string().trim().max(1000).default('') }));
+  await rateLimit(c.env, `rev:${u.id}`, 20, 3600);
+  const it = await c.env.DB.prepare("SELECT i.id, i.product_id FROM order_items i JOIN orders o ON o.id=i.order_id WHERE i.id=? AND o.user_id=? AND i.status='completed'").bind(i.orderItemId, u.id).first<any>();
+  if (!it) throw bad('You can review a product after it has been delivered to you', 'not_purchased');
+  try {
+    await c.env.DB.prepare('INSERT INTO product_reviews(id,product_id,user_id,order_item_id,rating,body) VALUES(?,?,?,?,?,?)').bind(uid(), it.product_id, u.id, it.id, i.rating, i.body).run();
+  } catch (e) {
+    if (String((e as Error).message).includes('UNIQUE')) throw conflict('You have already reviewed this product', 'duplicate');
+    throw e;
+  }
+  return c.json({ ok: true }, 201);
+});
+
+// ── referrals
+account.get('/referral', async (c) => {
+  const u = c.get('user')!; const code = await ensureReferralCode(c.env, u.id);
+  return c.json({ code, link: `${c.env.SITE_URL}/register?ref=${code}`, ...(await referralStats(c.env, u.id)) });
 });
 
 account.post('/order-items/:id/refund', async (c) => {

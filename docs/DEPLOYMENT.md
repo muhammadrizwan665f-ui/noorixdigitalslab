@@ -59,3 +59,20 @@ It works **only while no Super Admin exists** and only with the token. Afterward
 
 ## Rollback
 `npx wrangler rollback` restores the previous Worker version. D1 point-in-time recovery: `npx wrangler d1 time-travel restore noorix-db --timestamp=<ISO>`.
+
+## Sales boosters (migration 0005)
+
+Apply the database migration **before** the new code goes live (the storefront queries the new review columns/tables):
+
+```
+npx wrangler d1 migrations apply noorix-db --remote
+```
+
+Optional alert secrets (instant staff alerts on new deposits/manual orders; the in-app admin notification always works):
+
+```
+npx wrangler secret put TELEGRAM_BOT_TOKEN
+npx wrangler secret put TELEGRAM_CHAT_ID
+```
+
+Customer/admin emails need `EMAIL_API_KEY` + `EMAIL_FROM` (see above). In **Admin → Settings** you can then turn on the top-up bonus and referral rewards (both OFF by default because they give wallet credit away), set the deposit-time note, the alert email and the Meta Pixel ID. Bundles and review moderation are under **Admin → Marketing**. Renewal reminders run from the existing 10-minute cron (3 days before expiry).

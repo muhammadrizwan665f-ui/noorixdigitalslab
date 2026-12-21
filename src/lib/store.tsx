@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { get, post, setCsrf, ApiError } from './api';
 import { brandFrom, type Brand } from './brand';
+import { loadPixel } from './track';
 
 export interface Me { user: { id: string; email: string; name: string; phone: string | null; isStaff: boolean; emailVerified: boolean } | null; balance: number; unread: number; perms: string[]; isSuper: boolean }
 export interface CartLine { planId: string; productId: string; productName: string; planName: string; price: number; brandColor: string; inputFields: any[]; input: Record<string, string> }
@@ -25,6 +26,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const apply = (m: any): Me => { setCsrf(m.csrf ?? ''); const v: Me = { user: m.user, balance: m.balance ?? 0, unread: m.unread ?? 0, perms: m.perms ?? [], isSuper: !!m.isSuper }; setMe(v); return v; };
   const refresh = useCallback(async () => { try { apply(await get('/auth/me')); } catch { /* offline */ } }, []);
   useEffect(() => { (async () => { await Promise.all([refresh(), get('/public/settings').then(setSettings).catch(() => {})]); setReady(true); })(); }, [refresh]);
+  useEffect(() => { if (settings.meta_pixel_id) loadPixel(settings.meta_pixel_id); }, [settings.meta_pixel_id]);
   useEffect(() => { try { localStorage.setItem('nx_cart', JSON.stringify(cart)); } catch { /* private mode */ } }, [cart]);
   const toast = useCallback((msg: string, kind: 'ok' | 'err' = 'ok') => { const id = Date.now() + Math.random(); setToasts((t) => [...t, { id, msg, kind }]); setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4500); }, []);
   const value = useMemo<Ctx>(() => ({

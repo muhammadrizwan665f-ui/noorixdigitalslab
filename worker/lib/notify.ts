@@ -43,3 +43,38 @@ export async function getSettings(env: Env): Promise<Record<string, string>> {
 
 /** Public brand name: Admin → Settings "brand_name", falling back to the SITE_NAME var. */
 export async function brandName(env: Env): Promise<string> { return (await getSettings(env)).brand_name?.trim() || env.SITE_NAME; }
+
+/** Email a customer by user id (best effort; never throws). Never put credentials or keys in the body. */
+export async function emailUser(env: Env, userId: string, subject: string, text: string): Promise<void> {
+  try {
+    const u = await env.DB.prepare('SELECT email,name FROM users WHERE id=?').bind(userId).first<{ email: string; name: string }>();
+    if (!u) return;
+    await sendEmail(env, u.email, subject, `Hi ${u.name.split(' ')[0]},\n\n${text}\n\n${await brandName(env)}`);
+  } catch (e) { console.error('emailUser failed', e); }
+}
+
+/**
+ * Tell the team something needs a quick reaction (new deposit, order waiting for delivery).
+ * Sends to Telegram when TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID are set, emails "alert_email" (or the support email),
+ * and drops an in-app notification for every active staff account. Best effort: never throws.
+ */
+export async function alertStaff(env: Env, title: string, text: string, link = '/admin'): Promise<void> {
+  try {
+    const s = await getSettings(env);
+    const url = `${env.SITE_URL}${link}`;
+    const jobs: Promise<unknown>[] = [
+      env.DB.prepare(`INSERT INTO notifications(id,user_id,type,title,body,link) SELECT lower(hex(randomblob(16))), id, 'admin', ?, ?, ? FROM users WHERE is_staff=1 AND status='active'`).bind(title, text, link).run(),
+    ];
+    const token = env.TELEGRAM_BOT_TOKEN, chat = env.TELEGRAM_CHAT_ID;
+    if (token && chat) {
+      jobs.push(fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(4000),
+        body: JSON.stringify({ chat_id: chat, text: `${title}\n${text}\n${url}`, disable_web_page_preview: true }),
+      }));
+    }
+    const to = (s.alert_email || s.support_email || '').trim();
+    if (to && env.EMAIL_API_KEY) jobs.push(sendEmail(env, to, title, `${text}\n\n${url}`));
+    const r = await Promise.allSettled(jobs);
+    for (const x of r) if (x.status === 'rejected') console.error('alertStaff part failed', x.reason);
+  } catch (e) { console.error('alertStaff failed', e); }
+}

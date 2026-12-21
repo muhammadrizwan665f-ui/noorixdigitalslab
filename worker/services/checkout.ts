@@ -4,6 +4,7 @@ import { AppError, bad, conflict } from '../lib/http';
 import { notifyStmt } from '../lib/notify';
 import { balanceDeltaStmt, getBalance, ledgerAfterUpdateStmt } from './wallet';
 import { NOW } from './sql';
+import { parseDurationDays } from './renewals';
 
 export interface CheckoutItemInput { planId: string; input?: Record<string, string> }
 export interface CheckoutInput { items: CheckoutItemInput[]; couponCode?: string | null; idempotencyKey: string; note?: string | null }
@@ -11,7 +12,7 @@ export interface CheckoutInput { items: CheckoutItemInput[]; couponCode?: string
 interface PlanRow {
   plan_id: string; plan_name: string; price: number; stock_limit: number | null; plan_status: string;
   product_id: string; product_name: string; product_status: string; delivery_type: 'automatic' | 'manual' | 'api';
-  refund_eligible: number; input_fields: string; cat_active: number;
+  refund_eligible: number; input_fields: string; cat_active: number; duration_label: string;
 }
 
 export function computeDiscount(coupon: { type: string; value: number; max_discount: number | null }, subtotal: number): number {
@@ -51,7 +52,7 @@ export async function quote(env: Env, userId: string, items: CheckoutItemInput[]
   if (items.length > 20) throw bad('Too many items in one order');
   const ids = [...new Set(items.map((i) => i.planId))];
   const rows = await env.DB.prepare(
-    `SELECT pl.id plan_id, pl.name plan_name, pl.price, pl.stock_limit, pl.status plan_status,
+    `SELECT pl.id plan_id, pl.name plan_name, pl.price, pl.stock_limit, pl.status plan_status, pl.duration_label,
             p.id product_id, p.name product_name, p.status product_status, p.delivery_type, p.refund_eligible, p.input_fields, c.active cat_active
      FROM product_plans pl JOIN products p ON p.id=pl.product_id JOIN product_categories c ON c.id=p.category_id
      WHERE pl.id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all<PlanRow>();
@@ -59,7 +60,7 @@ export async function quote(env: Env, userId: string, items: CheckoutItemInput[]
   const lines = items.map((it) => {
     const r = byId.get(it.planId);
     if (!r || r.plan_status !== 'active' || r.product_status !== 'active' || !r.cat_active) throw bad('One of the products in your cart is no longer available', 'unavailable');
-    return { row: r, input: validateInputs(r.input_fields, it.input, r.product_name) };
+    return { row: r, input: validateInputs(r.input_fields, it.input, r.product_name), days: parseDurationDays(r.duration_label, r.plan_name, r.product_name) };
   });
   // stock pre-check (authoritative check is inside the atomic batch)
   const need = new Map<string, number>();
@@ -73,9 +74,34 @@ export async function quote(env: Env, userId: string, items: CheckoutItemInput[]
     if (avail != null && avail < n) throw conflict(`${r.product_name} (${r.plan_name}) is out of stock`, 'out_of_stock');
   }
   const subtotal = lines.reduce((s, l) => s + l.row.price, 0);
-  let discount = 0; let coupon: any = null;
-  if (couponCode && couponCode.trim()) { const v = await validateCoupon(env, couponCode, userId, subtotal); discount = v.discount; coupon = v.coupon; }
-  return { lines, subtotal, discount, total: subtotal - discount, coupon };
+  const bundle = await bestBundle(env, lines.map((l) => l.row), subtotal);
+  const bundleDiscount = bundle?.discount ?? 0;
+  let couponDiscount = 0; let coupon: any = null;
+  // the coupon is worked out on what is left after the bundle discount, so the two never add up to more than the order
+  if (couponCode && couponCode.trim()) { const v = await validateCoupon(env, couponCode, userId, subtotal - bundleDiscount); couponDiscount = v.discount; coupon = v.coupon; }
+  const discount = bundleDiscount + couponDiscount;
+  return { lines, subtotal, discount, couponDiscount, bundleDiscount, bundle, total: subtotal - discount, coupon };
+}
+
+/**
+ * Combo discount: a bundle applies when the cart holds every product of the bundle (cheapest plan of each, one unit each).
+ * Only the best single bundle applies. A bundle needs at least two products.
+ */
+async function bestBundle(env: Env, rows: PlanRow[], subtotal: number): Promise<{ id: string; name: string; discount: number } | null> {
+  const r = await env.DB.prepare('SELECT b.id, b.name, b.discount_percent pct, bp.product_id FROM bundles b JOIN bundle_products bp ON bp.bundle_id=b.id WHERE b.active=1').all<any>();
+  if (!r.results.length) return null;
+  const bundles = new Map<string, { id: string; name: string; pct: number; products: Set<string> }>();
+  for (const x of r.results) (bundles.get(x.id) ?? bundles.set(x.id, { id: x.id, name: x.name, pct: x.pct, products: new Set() }).get(x.id)!).products.add(x.product_id);
+  const cheapest = new Map<string, number>();
+  for (const l of rows) cheapest.set(l.product_id, Math.min(cheapest.get(l.product_id) ?? Infinity, l.price));
+  let best: { id: string; name: string; discount: number } | null = null;
+  for (const b of bundles.values()) {
+    if (b.products.size < 2 || ![...b.products].every((p) => cheapest.has(p))) continue;
+    const base = [...b.products].reduce((sum, p) => sum + cheapest.get(p)!, 0);
+    const discount = Math.min(Math.floor((base * b.pct) / 100), subtotal - 100);
+    if (discount > 0 && (!best || discount > best.discount)) best = { id: b.id, name: b.name, discount };
+  }
+  return best;
 }
 
 export async function placeOrder(env: Env, user: AuthUser, inp: CheckoutInput): Promise<{ orderId: string; orderNo: string; replay: boolean; apiItemIds: string[] }> {
@@ -97,6 +123,7 @@ export async function placeOrder(env: Env, user: AuthUser, inp: CheckoutInput): 
     `INSERT INTO orders(id,order_no,user_id,status,subtotal,discount,total,coupon_id,coupon_code,idempotency_key,customer_note) VALUES(?,?,?,?,?,?,?,?,?,?,?)`
   ).bind(orderId, orderNo, user.id, allAuto ? 'completed' : 'processing', q.subtotal, q.discount, q.total, q.coupon?.id ?? null, q.coupon?.code ?? null, inp.idempotencyKey, inp.note ?? null));
   stmts.push(env.DB.prepare('INSERT INTO order_events(id,order_id,kind,message,actor_id) VALUES(?,?,?,?,?)').bind(uid(), orderId, 'placed', 'Order placed', user.id));
+  if (q.bundle) stmts.push(env.DB.prepare('INSERT INTO order_events(id,order_id,kind,message,actor_id) VALUES(?,?,?,?,?)').bind(uid(), orderId, 'bundle', `Bundle "${q.bundle.name}" saved PKR ${q.bundle.discount / 100}`, user.id));
 
   // distribute the discount proportionally; the remainder goes to the last line so the sum is exact
   let allocated = 0; const apiItemIds: string[] = [];
@@ -107,9 +134,9 @@ export async function placeOrder(env: Env, user: AuthUser, inp: CheckoutInput): 
     const auto = l.row.delivery_type === 'automatic';
     if (l.row.delivery_type === 'api') apiItemIds.push(itemId);
     stmts.push(env.DB.prepare(
-      `INSERT INTO order_items(id,order_id,product_id,plan_id,product_name,plan_name,unit_price,discount,paid,delivery_type,refund_eligible,customer_input,status)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'processing')`
-    ).bind(itemId, orderId, l.row.product_id, l.row.plan_id, l.row.product_name, l.row.plan_name, l.row.price, share, l.row.price - share, l.row.delivery_type, l.row.refund_eligible, JSON.stringify(l.input)));
+      `INSERT INTO order_items(id,order_id,product_id,plan_id,product_name,plan_name,unit_price,discount,paid,delivery_type,refund_eligible,customer_input,status,duration_days)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'processing',?)`
+    ).bind(itemId, orderId, l.row.product_id, l.row.plan_id, l.row.product_name, l.row.plan_name, l.row.price, share, l.row.price - share, l.row.delivery_type, l.row.refund_eligible, JSON.stringify(l.input), l.days));
     stmts.push(env.DB.prepare(`UPDATE products SET sales_count = sales_count + 1 WHERE id=?`).bind(l.row.product_id));
     if (auto) {
       stmts.push(env.DB.prepare(
@@ -130,7 +157,7 @@ export async function placeOrder(env: Env, user: AuthUser, inp: CheckoutInput): 
   stmts.push(env.DB.prepare('INSERT INTO order_events(id,order_id,kind,message,actor_id) VALUES(?,?,?,?,?)').bind(uid(), orderId, 'paid', `Paid PKR ${q.total / 100} from wallet`, user.id));
   if (q.coupon) {
     stmts.push(env.DB.prepare('UPDATE coupons SET used_count = used_count + 1 WHERE id=?').bind(q.coupon.id));   // CHECK used_count <= max_uses
-    stmts.push(env.DB.prepare('INSERT INTO coupon_redemptions(id,coupon_id,user_id,order_id,amount) VALUES(?,?,?,?,?)').bind(uid(), q.coupon.id, user.id, orderId, q.discount));
+    stmts.push(env.DB.prepare('INSERT INTO coupon_redemptions(id,coupon_id,user_id,order_id,amount) VALUES(?,?,?,?,?)').bind(uid(), q.coupon.id, user.id, orderId, q.couponDiscount));
   }
   stmts.push(notifyStmt(env, user.id, 'order', allAuto ? 'Order delivered' : 'Order received', `Order ${orderNo} ${allAuto ? 'is ready in My Orders.' : 'is being processed.'}`, `/dashboard/orders/${orderNo}`));
 

@@ -13,6 +13,8 @@ export interface Env {
   EMAIL_FROM?: string;
   PAYFAST_MERCHANT_ID?: string;
   PAYFAST_SECURED_KEY?: string;
+  TELEGRAM_BOT_TOKEN?: string;
+  TELEGRAM_CHAT_ID?: string;
   [k: string]: unknown;
 }
 export interface AuthUser {

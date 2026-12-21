@@ -36,13 +36,14 @@ export async function meResponse(c: any) {
 auth.post('/register', async (c) => {
   const s = await getSettings(c.env);
   if (s.registration_open === '0') throw forbidden('Registration is currently closed');
-  const i = await body(c, z.object({ name: z.string().trim().min(2).max(80), email, phone: z.string().trim().max(20).optional().nullable(), password }));
+  const i = await body(c, z.object({ name: z.string().trim().min(2).max(80), email, phone: z.string().trim().max(20).optional().nullable(), password, ref: z.string().trim().max(20).optional().nullable() }));
   await rateLimit(c.env, `reg:${c.get('ip')}`, 10, 3600);
   const exists = await c.env.DB.prepare('SELECT 1 x FROM users WHERE email=?').bind(i.email).first();
   if (exists) throw conflict('An account with this email already exists', 'email_taken');
   const id = uid();
+  const refRow = i.ref ? await c.env.DB.prepare("SELECT id FROM users WHERE referral_code=? AND status='active' AND is_staff=0").bind(i.ref.toUpperCase()).first<{ id: string }>() : null;
   await c.env.DB.batch([
-    c.env.DB.prepare('INSERT INTO users(id,email,name,phone,password_hash) VALUES(?,?,?,?,?)').bind(id, i.email, i.name, i.phone ?? null, await hashPassword(i.password)),
+    c.env.DB.prepare('INSERT INTO users(id,email,name,phone,password_hash,referred_by) VALUES(?,?,?,?,?,?)').bind(id, i.email, i.name, i.phone ?? null, await hashPassword(i.password), refRow?.id ?? null),
     c.env.DB.prepare('INSERT INTO wallet_accounts(user_id,balance) VALUES(?,0)').bind(id),
     c.env.DB.prepare('INSERT INTO notifications(id,user_id,type,title,body,link) VALUES(?,?,?,?,?,?)').bind(uid(), id, 'system', `Welcome to ${await brandName(c.env)}`, 'Add funds to your wallet to start shopping.', '/dashboard/wallet'),
   ]);
