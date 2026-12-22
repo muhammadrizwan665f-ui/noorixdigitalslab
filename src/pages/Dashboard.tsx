@@ -6,6 +6,7 @@ import { Badge, Button, Empty, ErrorBox, Field, Icon, Loading, Pagination, Selec
 import { fmtDate, fmtDateTime, pkr, toPaisa, uuid } from '../lib/format';
 import { addFundsLink, Stars } from '../components/Trust';
 import { track } from '../lib/track';
+import { MethodDetails, MethodPicker } from '../components/PayMethod';
 
 const NAV: [string, string, string][] = [['/dashboard', 'Dashboard', 'home'], ['/dashboard/wallet', 'Wallet', 'wallet'], ['/dashboard/orders', 'My Orders', 'box'], ['/dashboard/tickets', 'Support Tickets', 'ticket'], ['/dashboard/notifications', 'Notifications', 'bell'], ['/dashboard/settings', 'Profile & Security', 'cog']];
 
@@ -115,8 +116,8 @@ function AddFunds({ onDone, initialOpen, initialAmount = '' }: { onDone: () => v
       {methods.loading ? <Loading /> : !methods.data?.length ? <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Deposit methods have not been set up yet. Please contact support on WhatsApp.</p> : (
         <form onSubmit={submit} className="mt-4 grid gap-5 lg:grid-cols-2">
           <div className="space-y-4"><div><span className="label">Amount (PKR)</span><div className="mb-2 flex flex-wrap gap-2">{[500, 1000, 2000, 5000].map((v) => <button type="button" key={v} onClick={() => setAmount(String(v))} className={`btn-outline btn-sm ${amount === String(v) ? '!border-brand !text-brand' : ''}`}>Rs. {v.toLocaleString()}</button>)}</div><input className="input" type="number" min="1" step="1" required value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Amount in PKR" /></div>
-            <Select label="Payment method" value={m?.code} onChange={(e) => setCode(e.target.value)}>{methods.data.map((x) => <option key={x.code} value={x.code}>{x.name}</option>)}</Select>
-            {m && <div className="rounded-lg border border-brand/20 bg-brand-50 p-4 text-sm"><div className="font-semibold text-navy-900">Send payment to</div><div className="mt-1">{m.accountTitle}</div><div className="font-mono text-base font-bold">{m.accountNumber}</div><p className="mt-2 text-slate-600">{m.instructions}</p></div>}</div>
+            <div><span className="label">Payment method</span><MethodPicker methods={methods.data} value={m?.code} onChange={setCode} /></div>
+            {m && <MethodDetails m={m} amount={toPaisa(amount) > 0 ? toPaisa(amount) : undefined} />}</div>
           <div className="space-y-4"><Field label="Transaction ID (TID)" required minLength={4} value={ref} onChange={(e) => setRef(e.target.value)} /><Field label="Sender name / account (optional)" value={sender} onChange={(e) => setSender(e.target.value)} />
             <label className="block"><span className="label">Payment screenshot (optional, PNG/JPG/PDF ≤ 3MB)</span><input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-2" /></label>
             {err && <p role="alert" className="text-sm text-red-600">{err}</p>}<Button loading={busy} className="btn-primary w-full">Submit for verification</Button><p className="text-xs text-slate-500">Funds are added after an admin verifies your payment.{settings.deposit_eta ? ` ${settings.deposit_eta}` : ''}</p></div>

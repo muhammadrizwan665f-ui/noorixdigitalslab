@@ -76,3 +76,7 @@ npx wrangler secret put TELEGRAM_CHAT_ID
 ```
 
 Customer/admin emails need `EMAIL_API_KEY` + `EMAIL_FROM` (see above). In **Admin → Settings** you can then turn on the top-up bonus and referral rewards (both OFF by default because they give wallet credit away), set the deposit-time note, the alert email and the Meta Pixel ID. Bundles and review moderation are under **Admin → Marketing**. Renewal reminders run from the existing 10-minute cron (3 days before expiry).
+
+## Payment method branding (migration 0006)
+
+Apply `migrations/0006_payment_branding.sql` **before** deploying this version (D1 console or `npx wrangler d1 migrations apply noorix-db --remote`). Afterwards, in **Admin → Payment methods** you can upload each method's logo and QR code, set bank name / IBAN, colour and order, preview exactly what customers see, and add extra methods (NayaPay, SadaPay, Binance…).

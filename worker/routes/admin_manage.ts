@@ -101,14 +101,48 @@ manage.delete('/products/:id', requirePerm('products.manage'), async (c) => {
 
 // ── payment methods
 manage.get('/payment-methods', requirePerm('payments.settings'), async (c) => c.json((await c.env.DB.prepare('SELECT * FROM payment_methods ORDER BY sort_order').all()).results.map((m: any) => ({ ...m, gatewayConfigured: m.code === 'payfast' ? !!(c.env.PAYFAST_MERCHANT_ID && c.env.PAYFAST_SECURED_KEY) : undefined }))));
+const IMG_KEY = z.string().regex(/^img\/[\w.-]{1,80}$/, 'Invalid image').nullable();
+const COLOR = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Colour must look like #087BFF');
+manage.post('/uploads/payment-image', requirePerm('payments.settings'), async (c) => {
+  const f = await storeUpload(c.env, await c.req.formData(), { prefix: 'img/', allowed: IMAGES, maxBytes: 2 * 1024 * 1024 });
+  return c.json({ key: f.key, url: `/files/${f.key}` });
+});
 manage.put('/payment-methods/:code', requirePerm('payments.settings'), async (c) => {
-  const i = await body(c, z.object({ enabled: z.boolean(), accountTitle: z.string().max(80).default(''), accountNumber: z.string().max(60).default(''), instructions: z.string().max(600).default(''), minAmount: z.number().int().min(100).default(10000), maxAmount: z.number().int().max(1_000_000_000).default(50_000_000) }));
+  const i = await body(c, z.object({
+    enabled: z.boolean(), accountTitle: z.string().max(80).default(''), accountNumber: z.string().max(60).default(''), instructions: z.string().max(600).default(''),
+    minAmount: z.number().int().min(100).default(10000), maxAmount: z.number().int().max(1_000_000_000).default(50_000_000),
+    name: z.string().trim().min(2).max(40).optional(), logoKey: IMG_KEY.optional(), qrKey: IMG_KEY.optional(), bankName: z.string().max(60).optional(), iban: z.string().max(60).optional(),
+    brandColor: COLOR.optional(), sortOrder: z.number().int().min(0).max(999).optional(),
+  }));
+  const code = c.req.param('code');
+  const m = await c.env.DB.prepare('SELECT * FROM payment_methods WHERE code=?').bind(code).first<any>();
+  if (!m) throw notFound('Payment method not found');
+  if (m.type === 'gateway') throw bad('Gateway methods are configured with Cloudflare secrets, not here. See docs/INTEGRATIONS.md.');
+  if (i.minAmount > i.maxAmount) throw bad('Minimum amount cannot be more than the maximum');
+  if (i.enabled && (!i.accountNumber.trim() || !i.accountTitle.trim())) throw bad('Enter the account title and number before enabling this method');
+  const keep = <T,>(v: T | undefined, old: T) => (v === undefined ? old : v);
+  await c.env.DB.batch([c.env.DB.prepare('UPDATE payment_methods SET enabled=?,account_title=?,account_number=?,instructions=?,min_amount=?,max_amount=?,name=?,logo_key=?,qr_key=?,bank_name=?,iban=?,brand_color=?,sort_order=? WHERE code=?')
+    .bind(i.enabled ? 1 : 0, i.accountTitle, i.accountNumber, i.instructions, i.minAmount, i.maxAmount, keep(i.name, m.name), keep(i.logoKey, m.logo_key), keep(i.qrKey, m.qr_key), keep(i.bankName, m.bank_name), keep(i.iban, m.iban), keep(i.brandColor, m.brand_color), keep(i.sortOrder, m.sort_order), code),
+    auditStmt(c.env, me(c), 'payment_method.update', 'payment_method', code, { enabled: i.enabled }, c.get('ip'))]);
+  return c.json({ ok: true });
+});
+/** Add another manual method (e.g. NayaPay, SadaPay, Binance) without touching code. Starts disabled. */
+manage.post('/payment-methods', requirePerm('payments.settings'), async (c) => {
+  const i = await body(c, z.object({ name: z.string().trim().min(2).max(40), brandColor: COLOR.default('#087BFF') }));
+  const base = i.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 24) || 'method';
+  let code = base; for (let n = 2; await c.env.DB.prepare('SELECT 1 FROM payment_methods WHERE code=?').bind(code).first(); n++) code = `${base}_${n}`;
+  const max = (await c.env.DB.prepare('SELECT COALESCE(MAX(sort_order),0) m FROM payment_methods').first<any>())!.m;
+  await c.env.DB.batch([c.env.DB.prepare("INSERT INTO payment_methods(code,name,type,enabled,instructions,sort_order,brand_color) VALUES(?,?, 'manual',0,'Send the exact amount to the account shown, then submit the transaction ID.',?,?)").bind(code, i.name, max + 1, i.brandColor),
+    auditStmt(c.env, me(c), 'payment_method.create', 'payment_method', code, { name: i.name }, c.get('ip'))]);
+  return c.json({ code }, 201);
+});
+manage.delete('/payment-methods/:code', requirePerm('payments.settings'), async (c) => {
   const code = c.req.param('code');
   const m = await c.env.DB.prepare('SELECT type FROM payment_methods WHERE code=?').bind(code).first<any>();
   if (!m) throw notFound('Payment method not found');
-  if (m.type === 'gateway') throw bad('Gateway methods are configured with Cloudflare secrets, not here. See docs/INTEGRATIONS.md.');
-  if (i.enabled && (!i.accountNumber.trim() || !i.accountTitle.trim())) throw bad('Enter the account title and number before enabling this method');
-  await c.env.DB.batch([c.env.DB.prepare('UPDATE payment_methods SET enabled=?,account_title=?,account_number=?,instructions=?,min_amount=?,max_amount=? WHERE code=?').bind(i.enabled ? 1 : 0, i.accountTitle, i.accountNumber, i.instructions, i.minAmount, i.maxAmount, code), auditStmt(c.env, me(c), 'payment_method.update', 'payment_method', code, { enabled: i.enabled }, c.get('ip'))]);
+  if (m.type === 'gateway') throw bad('Built-in gateway methods cannot be deleted');
+  if (await c.env.DB.prepare('SELECT 1 FROM deposits WHERE method_code=? LIMIT 1').bind(code).first()) throw conflict('This method already has deposits, so it cannot be deleted. Disable it instead.');
+  await c.env.DB.batch([c.env.DB.prepare('DELETE FROM payment_methods WHERE code=?').bind(code), auditStmt(c.env, me(c), 'payment_method.delete', 'payment_method', code, {}, c.get('ip'))]);
   return c.json({ ok: true });
 });
 
