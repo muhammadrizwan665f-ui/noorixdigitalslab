@@ -39,3 +39,23 @@ test('admin adds a new method, it starts disabled, and can delete it only while 
   assert.equal((await admin.del('/api/admin/payment-methods/naya_pay_2')).status, 200);                      // unused
   assert.equal((await admin.del('/api/admin/payment-methods/payfast')).status, 400);                         // gateway
 });
+
+import { pkr, setDisplayCurrency, usdtToPaisa } from '../src/lib/format';
+
+test('USDT display: 290 PKR = 1 USDT, switches back to PKR, conversion rounds to paisa', () => {
+  setDisplayCurrency('USDT', 290);
+  assert.equal(pkr(29000), '1.00 USDT'); assert.equal(pkr(10000), '0.34 USDT'); assert.equal(pkr(0), '0.00 USDT'); assert.equal(pkr(29_000_000), '1,000.00 USDT');
+  assert.equal(usdtToPaisa(10), 290000); assert.equal(usdtToPaisa(0.01), 290);
+  setDisplayCurrency('USDT', 0); assert.equal(pkr(29000), '1.00 USDT');          // a bad rate falls back to 290
+  setDisplayCurrency('PKR', 290); assert.match(pkr(29000), /^PKR 290/);
+});
+
+test('USDT rate defaults to 290 and is admin-editable with validation', async () => {
+  const env = makeEnv(); const app = createApp(); const admin = await newStaff(app, env, ['root']); const { c } = await newCustomer(app, env);
+  const s0 = (await c.get('/api/public/settings')).json; assert.equal(s0.usdt_rate, '290'); assert.equal(s0.usdt_enabled, '1');
+  assert.equal((await admin.put('/api/admin/settings', { usdt_rate: '0' })).status, 400);
+  assert.equal((await admin.put('/api/admin/settings', { usdt_rate: 'abc' })).status, 400);
+  assert.equal((await admin.put('/api/admin/settings', { usdt_rate: '' })).status, 200);                  // blank = default
+  assert.equal((await admin.put('/api/admin/settings', { usdt_rate: '285.5', usdt_enabled: '0' })).status, 200);
+  const s1 = (await c.get('/api/public/settings')).json; assert.equal(s1.usdt_rate, '285.5'); assert.equal(s1.usdt_enabled, '0');
+});

@@ -3,7 +3,7 @@ import { Link, useNavigate, useRouter, useSearch } from '../lib/router';
 import { useApi, useApp } from '../lib/store';
 import { api, get, post, patch, ApiError } from '../lib/api';
 import { Badge, Button, Empty, ErrorBox, Field, Icon, Loading, Pagination, Select, Table, TextArea, useAction } from '../components/ui';
-import { fmtDate, fmtDateTime, pkr, toPaisa, uuid } from '../lib/format';
+import { fmtDate, fmtDateTime, pkr, toPaisa, usdtRate, usdtToPaisa, uuid } from '../lib/format';
 import { addFundsLink, Stars } from '../components/Trust';
 import { track } from '../lib/track';
 import { MethodDetails, MethodPicker } from '../components/PayMethod';
@@ -92,12 +92,13 @@ export function Overview() {
 }
 
 function AddFunds({ onDone, initialOpen, initialAmount = '' }: { onDone: () => void; initialOpen: boolean; initialAmount?: string }) {
-  const { toast, refresh, settings } = useApp(); const methods = useApi<any[]>('/public/payment-methods');
-  const [open, setOpen] = useState(initialOpen); const [amount, setAmount] = useState(/^\d{1,7}$/.test(initialAmount) ? initialAmount : ''); const [code, setCode] = useState(''); const [ref, setRef] = useState(''); const [sender, setSender] = useState(''); const [file, setFile] = useState<File | null>(null); const { busy, run } = useAction(); const [err, setErr] = useState('');
-  const m = methods.data?.find((x) => x.code === (code || methods.data?.[0]?.code));
+  const { toast, refresh, settings, currency } = useApp(); const methods = useApi<any[]>('/public/payment-methods'); const usdt = currency === 'USDT'; const rate = usdtRate();
+  const toPk = (v: string) => (usdt ? usdtToPaisa(Number(v)) : toPaisa(v));   // what is typed -> PKR paisa (wallet is always PKR)
+  const [open, setOpen] = useState(initialOpen); const [amount, setAmount] = useState(/^\d{1,7}$/.test(initialAmount) ? (usdt ? String(Math.ceil(Number(initialAmount) / rate * 100) / 100) : initialAmount) : ''); const [code, setCode] = useState(''); const [ref, setRef] = useState(''); const [sender, setSender] = useState(''); const [file, setFile] = useState<File | null>(null); const { busy, run } = useAction(); const [err, setErr] = useState('');
+  const m = methods.data?.find((x) => x.code === code) ?? (usdt ? methods.data?.find((x) => /usdt|tether|trc20|bep20/i.test(x.code + x.name)) : undefined) ?? methods.data?.[0];
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setErr(''); if (!m) return;
-    const paisa = toPaisa(amount); if (!(paisa >= m.minAmount)) { setErr(`Minimum amount is ${pkr(m.minAmount)}`); return; }
+    const paisa = toPk(amount); if (!(paisa >= m.minAmount)) { setErr(`Minimum amount is ${pkr(m.minAmount)}`); return; }
     await run(async () => {
       try {
         let proofKey: string | null = null;
@@ -108,16 +109,16 @@ function AddFunds({ onDone, initialOpen, initialAmount = '' }: { onDone: () => v
     });
   };
   const tiers = settings.bonus_enabled === '1' ? [[Number(settings.bonus_t2_min), Number(settings.bonus_t2_pct)], [Number(settings.bonus_t1_min), Number(settings.bonus_t1_pct)]].filter(([min, pct]) => min > 0 && pct > 0) : [];
-  const typed = Number(amount); const hit = tiers.find(([min]) => typed >= min);
+  const typed = toPk(amount) / 100; const hit = tiers.find(([min]) => typed >= min);
   if (!open) return <button className="btn-primary" onClick={() => setOpen(true)}><Icon name="plus" className="h-4 w-4" />Add Funds</button>;
   return (
     <div className="card mt-4 p-5"><div className="flex items-center justify-between"><h2 className="font-bold">Add funds</h2><button className="text-sm text-slate-500" onClick={() => setOpen(false)}>Close</button></div>
       {tiers.length > 0 && <p className="mt-3 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">Bonus: {[...tiers].reverse().map(([min, pct]) => `add ${pkr(min * 100)}+ and get ${pct}% extra`).join(' · ')}.{hit && typed > 0 && <b> You will receive {pkr(Math.floor(typed * 100 * Math.min(hit[1], 50) / 100))} bonus with this deposit.</b>}</p>}
       {methods.loading ? <Loading /> : !methods.data?.length ? <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Deposit methods have not been set up yet. Please contact support on WhatsApp.</p> : (
         <form onSubmit={submit} className="mt-4 grid gap-5 lg:grid-cols-2">
-          <div className="space-y-4"><div><span className="label">Amount (PKR)</span><div className="mb-2 flex flex-wrap gap-2">{[500, 1000, 2000, 5000].map((v) => <button type="button" key={v} onClick={() => setAmount(String(v))} className={`btn-outline btn-sm ${amount === String(v) ? '!border-brand !text-brand' : ''}`}>Rs. {v.toLocaleString()}</button>)}</div><input className="input" type="number" min="1" step="1" required value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Amount in PKR" /></div>
+          <div className="space-y-4"><div><span className="label">Amount ({usdt ? 'USDT' : 'PKR'})</span><div className="mb-2 flex flex-wrap gap-2">{(usdt ? [5, 10, 20, 50] : [500, 1000, 2000, 5000]).map((v) => <button type="button" key={v} onClick={() => setAmount(String(v))} className={`btn-outline btn-sm ${amount === String(v) ? '!border-brand !text-brand' : ''}`}>{usdt ? `${v} USDT` : `Rs. ${v.toLocaleString()}`}</button>)}</div><input className="input" type="number" min="0.01" step={usdt ? '0.01' : '1'} required value={amount} onChange={(e) => setAmount(e.target.value)} aria-label={`Amount in ${usdt ? 'USDT' : 'PKR'}`} />{usdt && <p className="mt-1 text-xs text-slate-500">Rate: 1 USDT = {rate} PKR. Your wallet is credited in PKR{toPk(amount) > 0 ? <> (<b>PKR {(toPk(amount) / 100).toLocaleString('en-PK', { maximumFractionDigits: 2 })}</b>)</> : null}.</p>}</div>
             <div><span className="label">Payment method</span><MethodPicker methods={methods.data} value={m?.code} onChange={setCode} /></div>
-            {m && <MethodDetails m={m} amount={toPaisa(amount) > 0 ? toPaisa(amount) : undefined} />}</div>
+            {m && <MethodDetails m={m} amount={toPk(amount) > 0 ? toPk(amount) : undefined} />}</div>
           <div className="space-y-4"><Field label="Transaction ID (TID)" required minLength={4} value={ref} onChange={(e) => setRef(e.target.value)} /><Field label="Sender name / account (optional)" value={sender} onChange={(e) => setSender(e.target.value)} />
             <label className="block"><span className="label">Payment screenshot (optional, PNG/JPG/PDF ≤ 3MB)</span><input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-2" /></label>
             {err && <p role="alert" className="text-sm text-red-600">{err}</p>}<Button loading={busy} className="btn-primary w-full">Submit for verification</Button><p className="text-xs text-slate-500">Funds are added after an admin verifies your payment.{settings.deposit_eta ? ` ${settings.deposit_eta}` : ''}</p></div>

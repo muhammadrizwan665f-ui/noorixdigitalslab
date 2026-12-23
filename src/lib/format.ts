@@ -1,4 +1,15 @@
-export const pkr = (paisa: number | null | undefined) => 'PKR ' + ((paisa ?? 0) / 100).toLocaleString('en-PK', { maximumFractionDigits: 2 });
+/** Display currency for the storefront. Money is always stored/charged in PKR paisa; USDT is a display conversion at the admin-set rate. The admin panel always shows PKR. */
+let cur: 'PKR' | 'USDT' = 'PKR'; let rate = 290;
+export const setDisplayCurrency = (c: 'PKR' | 'USDT', r: number) => { cur = c; rate = r > 0 ? r : 290; };
+export const displayCurrency = () => cur;
+export const usdtRate = () => rate;
+export const usdtToPaisa = (usdt: number) => Math.round(usdt * rate * 100);
+export const fmtUsdt = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' USDT';
+export const pkr = (paisa: number | null | undefined) => {
+  const v = (paisa ?? 0) / 100;
+  if (cur === 'USDT' && !(typeof location !== 'undefined' && location.pathname.startsWith('/admin'))) return fmtUsdt(v / rate);
+  return 'PKR ' + v.toLocaleString('en-PK', { maximumFractionDigits: 2 });
+};
 const pk = { timeZone: 'Asia/Karachi' } as const;
 const d = (s: string) => new Date(s.endsWith('Z') ? s : s + 'Z');
 export const fmtDate = (s?: string | null) => (s ? d(s).toLocaleDateString('en-GB', { ...pk, day: '2-digit', month: 'short', year: 'numeric' }) : '—');

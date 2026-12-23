@@ -19,6 +19,16 @@ function NavMenu({ label, items, active }: { label: string; items: [string, stri
   );
 }
 
+/** PKR / USDT switch. Prices everywhere on the storefront follow it; the wallet itself stays in PKR. */
+function CurrencySwitch() {
+  const { currency, setCurrency, settings } = useApp();
+  if (settings.usdt_enabled === '0') return null;
+  const rate = Number(settings.usdt_rate) || 290;
+  return <div role="group" aria-label={`Currency (1 USDT = ${rate} PKR)`} title={`1 USDT = ${rate} PKR`} className="mr-1 flex rounded-full border border-white/20 bg-white/5 p-0.5 text-xs font-bold">
+    {(['PKR', 'USDT'] as const).map((c) => <button key={c} type="button" aria-pressed={currency === c} onClick={() => setCurrency(c)} className={`rounded-full px-2.5 py-1 transition ${currency === c ? 'bg-brand text-white shadow-glow' : 'text-slate-300 hover:text-white'}`}>{c}</button>)}
+  </div>;
+}
+
 export function Header() {
   const { me, cart, settings, logout } = useApp(); const nav = useNavigate(); const { path } = useRouter(); const [open, setOpen] = useState(false); const [q, setQ] = useState('');
   const cats = useApi<any[]>('/public/categories');
@@ -46,6 +56,7 @@ export function Header() {
           </form>
           <div className="ml-auto flex items-center gap-1 md:ml-0">
             {me.user && <Link to="/dashboard/wallet" className="mr-1 hidden items-center gap-2 rounded-full border border-brand/30 bg-white/5 py-1.5 pl-3 pr-4 text-sm font-semibold transition hover:bg-white/10 2xl:flex" aria-label="Wallet balance"><Icon name="wallet" className="h-4 w-4 text-cyan2" />{pkr(me.balance)}</Link>}
+            <CurrencySwitch />
             <ThemeMenu />
             <Link to="/cart" className="relative rounded-full p-2 hover:bg-white/10" aria-label={`Cart, ${cart.length} items`}><Icon name="cart" /><span className="absolute -right-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-brand px-1 text-[11px] font-bold shadow-glow">{cart.length}</span></Link>
             {me.user ? (

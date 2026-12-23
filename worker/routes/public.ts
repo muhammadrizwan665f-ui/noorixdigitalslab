@@ -29,8 +29,9 @@ export const card = (r: any) => ({
   rating: r.rating_count ? { avg: r.rating_avg, count: r.rating_count } : null, sold: r.sales_count ?? 0,
 });
 const PUBLIC_SETTINGS = ['site_name', 'tagline', 'whatsapp', 'support_email', 'announcement', 'announcement_active', 'hero_title', 'hero_subtitle', 'currency', 'maintenance', 'registration_open', 'min_deposit', 'brand_name', 'brand_tagline', 'brand_parent', 'brand_slogan', 'contact_address', 'social_facebook', 'social_instagram', 'social_tiktok', 'social_youtube', 'social_x',
-  'bonus_enabled', 'bonus_t1_min', 'bonus_t1_pct', 'bonus_t2_min', 'bonus_t2_pct', 'referral_enabled', 'referral_reward_referrer', 'referral_reward_new_user', 'referral_min_deposit', 'deposit_eta', 'meta_pixel_id'];
-export const pubSettings = (s: Record<string, string>) => Object.fromEntries(PUBLIC_SETTINGS.map((k) => [k, s[k] ?? '']));
+  'bonus_enabled', 'bonus_t1_min', 'bonus_t1_pct', 'bonus_t2_min', 'bonus_t2_pct', 'referral_enabled', 'referral_reward_referrer', 'referral_reward_new_user', 'referral_min_deposit', 'deposit_eta', 'meta_pixel_id', 'usdt_enabled', 'usdt_rate'];
+const SETTING_DEFAULTS: Record<string, string> = { usdt_enabled: '1', usdt_rate: '290' };
+export const pubSettings = (s: Record<string, string>) => Object.fromEntries(PUBLIC_SETTINGS.map((k) => [k, s[k] || SETTING_DEFAULTS[k] || '']));
 
 pub.get('/settings', async (c) => c.json(pubSettings(await getSettings(c.env))));
 

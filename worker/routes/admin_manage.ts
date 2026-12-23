@@ -128,11 +128,11 @@ manage.put('/payment-methods/:code', requirePerm('payments.settings'), async (c)
 });
 /** Add another manual method (e.g. NayaPay, SadaPay, Binance) without touching code. Starts disabled. */
 manage.post('/payment-methods', requirePerm('payments.settings'), async (c) => {
-  const i = await body(c, z.object({ name: z.string().trim().min(2).max(40), brandColor: COLOR.default('#087BFF') }));
+  const i = await body(c, z.object({ name: z.string().trim().min(2).max(40), brandColor: COLOR.default('#087BFF'), instructions: z.string().max(600).optional() }));
   const base = i.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 24) || 'method';
   let code = base; for (let n = 2; await c.env.DB.prepare('SELECT 1 FROM payment_methods WHERE code=?').bind(code).first(); n++) code = `${base}_${n}`;
   const max = (await c.env.DB.prepare('SELECT COALESCE(MAX(sort_order),0) m FROM payment_methods').first<any>())!.m;
-  await c.env.DB.batch([c.env.DB.prepare("INSERT INTO payment_methods(code,name,type,enabled,instructions,sort_order,brand_color) VALUES(?,?, 'manual',0,'Send the exact amount to the account shown, then submit the transaction ID.',?,?)").bind(code, i.name, max + 1, i.brandColor),
+  await c.env.DB.batch([c.env.DB.prepare("INSERT INTO payment_methods(code,name,type,enabled,instructions,sort_order,brand_color) VALUES(?,?, 'manual',0,?,?,?)").bind(code, i.name, i.instructions ?? 'Send the exact amount to the account shown, then submit the transaction ID.', max + 1, i.brandColor),
     auditStmt(c.env, me(c), 'payment_method.create', 'payment_method', code, { name: i.name }, c.get('ip'))]);
   return c.json({ code }, 201);
 });
@@ -259,11 +259,12 @@ manage.get('/settings', requireSuper, async (c) => c.json(await getSettings(c.en
 manage.put('/settings', requireSuper, async (c) => {
   const i = await body(c, z.record(z.string().max(2000)));
   const allowed = ['site_name', 'tagline', 'whatsapp', 'support_email', 'announcement', 'announcement_active', 'hero_title', 'hero_subtitle', 'maintenance', 'min_deposit', 'registration_open', 'require_email_verification', 'brand_name', 'brand_tagline', 'brand_parent', 'brand_slogan', 'contact_address', 'social_facebook', 'social_instagram', 'social_tiktok', 'social_youtube', 'social_x',
-    'bonus_enabled', 'bonus_t1_min', 'bonus_t1_pct', 'bonus_t2_min', 'bonus_t2_pct', 'referral_enabled', 'referral_reward_referrer', 'referral_reward_new_user', 'referral_min_deposit', 'deposit_eta', 'alert_email', 'meta_pixel_id'];
+    'bonus_enabled', 'bonus_t1_min', 'bonus_t1_pct', 'bonus_t2_min', 'bonus_t2_pct', 'referral_enabled', 'referral_reward_referrer', 'referral_reward_new_user', 'referral_min_deposit', 'deposit_eta', 'alert_email', 'meta_pixel_id', 'usdt_enabled', 'usdt_rate'];
   for (const [k, v] of Object.entries(i)) if (k.startsWith('social_') && v && !/^https:\/\/[^\s]+$/.test(v)) throw bad(`${k.replace('social_', '')} link must start with https://`);
   if (i.brand_name !== undefined && i.brand_name.trim().length < 2) throw bad('Brand name is required');
   for (const k of ['bonus_t1_min', 'bonus_t2_min', 'referral_reward_referrer', 'referral_reward_new_user', 'referral_min_deposit']) if (i[k] !== undefined && !(Number(i[k]) >= 0 && Number(i[k]) <= 1_000_000)) throw bad(`${k} must be a number (PKR)`);
   for (const k of ['bonus_t1_pct', 'bonus_t2_pct']) if (i[k] !== undefined && !(Number(i[k]) >= 0 && Number(i[k]) <= 50)) throw bad(`${k} must be between 0 and 50`);
+  if (i.usdt_rate && !(Number(i.usdt_rate) >= 1 && Number(i.usdt_rate) <= 100000)) throw bad('USDT rate must be a number of PKR per 1 USDT (1–100000)');
   if (i.meta_pixel_id && !/^\d{5,20}$/.test(i.meta_pixel_id)) throw bad('Meta Pixel ID must be digits only');
   if (i.alert_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(i.alert_email)) throw bad('Alert email is not a valid address');
   const st = Object.entries(i).filter(([k]) => allowed.includes(k)).map(([k, v]) => c.env.DB.prepare(`INSERT INTO site_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=${NOW}`).bind(k, v));

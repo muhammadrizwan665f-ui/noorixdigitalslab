@@ -14,7 +14,7 @@ import { useIsMobile } from '../lib/useMedia';
 
 /** `fixedCategory` is set on the clean /category/:slug URLs; the old /products?category= links keep working. */
 export function Products({ fixedCategory }: { fixedCategory?: string }) {
-  const sp = useSearch(); const nav = useNavigate(); const { brand } = useApp();
+  const sp = useSearch(); const nav = useNavigate(); const { brand, currency, settings } = useApp();
   const basePath = fixedCategory ? `/category/${fixedCategory}` : '/products';
   const q = sp.get('q') ?? '', category = fixedCategory ?? sp.get('category') ?? '', sort = sp.get('sort') ?? 'popular', flag = sp.get('flag') ?? '', min = sp.get('min') ?? '', max = sp.get('max') ?? '', page = Number(sp.get('page') ?? 1);
   const [text, setText] = useState(q); useEffect(() => setText(q), [q]);
@@ -52,7 +52,7 @@ export function Products({ fixedCategory }: { fixedCategory?: string }) {
           <div className="card hidden p-4 md:block"><h2 className="mb-2 text-sm font-bold">Categories</h2>
             <ul className="space-y-0.5 text-sm"><li><button onClick={() => set('category', '')} className={`w-full rounded-md px-2 py-1.5 text-left ${!category ? 'bg-brand-50 font-semibold text-brand' : 'hover:bg-slate-50'}`}>All categories</button></li>
               {cats.data?.map((c) => <li key={c.slug}><button onClick={() => set('category', c.slug)} className={`flex w-full justify-between rounded-md px-2 py-1.5 text-left ${category === c.slug ? 'bg-brand-50 font-semibold text-brand' : 'hover:bg-slate-50'}`}><span>{c.name}</span><span className="text-xs text-slate-400">{c.n}</span></button></li>)}</ul></div>
-          <div className="card p-4"><h2 className="mb-2 text-sm font-bold">Price (PKR)</h2>
+          <div className="card p-4"><h2 className="mb-2 text-sm font-bold">Price (PKR)</h2>{currency === 'USDT' && <p className="mb-2 text-xs text-slate-500">Filter is in PKR · 1 USDT = {settings.usdt_rate || 290} PKR</p>}
             <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); const n = new URLSearchParams(sp); ['min', 'max'].forEach((k) => { const v = String(f.get(k) ?? ''); v ? n.set(k, v) : n.delete(k); }); n.delete('page'); go(basePath, n); }}>
               <input name="min" defaultValue={min} type="number" min="0" placeholder="Min" aria-label="Minimum price" className="input !px-2" /><span className="text-slate-400">–</span><input name="max" defaultValue={max} type="number" min="0" placeholder="Max" aria-label="Maximum price" className="input !px-2" /><button className="btn-dark btn-sm">Go</button></form></div>
         </aside>
