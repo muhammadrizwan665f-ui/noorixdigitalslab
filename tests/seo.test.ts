@@ -82,7 +82,7 @@ test('Search Console verification file path is passed through to static assets, 
 
 test('blog: list + articles with BlogPosting schema, breadcrumbs and canonical', async () => {
   const { get } = await setup(); const list = await (await get('/blog')).text(); assert.equal(canonical(list), 'https://bmart.store/blog'); for (const p of POSTS) assert.match(list, new RegExp(`/blog/${p.slug}`));
-  const h = await (await get(`/blog/${POSTS[0].slug}`)).text(); const a = ld(h).find((x) => x['@type'] === 'BlogPosting'); assert.equal(a.headline, POSTS[0].title); assert.equal(a.datePublished, POSTS[0].published); assert.equal(meta(h, 'og:type'), 'article'); assert.match(h, /<h1>How Digital Subscriptions Work/);
+  const h = await (await get(`/blog/${POSTS[0].slug}`)).text(); const a = ld(h).find((x) => x['@type'] === 'BlogPosting'); assert.equal(a.headline, POSTS[0].title); assert.equal(a.datePublished, POSTS[0].published); assert.equal(meta(h, 'og:type'), 'article'); assert.match(h, new RegExp('<h1>' + POSTS[0].title.slice(0, 20).replace(/[()]/g, '.')));
 });
 
 test('user-controlled text cannot break out of HTML or JSON-LD', async () => {

@@ -6,7 +6,8 @@
 export type Block = { h2: string } | { p: string } | { ul: string[] } | { ol: string[] };
 export interface Post { slug: string; title: string; description: string; published: string; updated: string; minutes: number; body: Block[]; related: { to: string; label: string }[] }
 
-export const POSTS: Post[] = [
+import { MORE_POSTS } from './blog_more';
+const BASE_POSTS: Post[] = [
   {
     slug: 'how-digital-subscriptions-work',
     title: 'How Digital Subscriptions Work: A Simple Guide',
@@ -83,18 +84,18 @@ export const POSTS: Post[] = [
     published: '2026-11-19', updated: '2026-11-19', minutes: 4,
     related: [{ to: '/products', label: 'Browse products' }, { to: '/support', label: 'Support and FAQ' }],
     body: [
-      { p: 'B-MART uses a wallet in PKR. You add funds to the wallet once and then pay for your orders from the wallet balance, so you do not need to send a separate payment for each product.' },
+      { p: 'B-MART uses a wallet. Prices can be shown in USDT or PKR. You add funds to the wallet once and then pay for your orders from the wallet balance, so you do not need to send a separate payment for each product.' },
       { h2: 'Adding funds' },
       { ol: [
         'Create an account or log in, then open your dashboard and choose Wallet.',
-        'Choose Add Funds and pick a payment method: Bank Transfer, Easypaisa or JazzCash.',
+        'Choose Add Funds and pick a payment method, for example USDT (TRC20), bank transfer or a local wallet.',
         'Send the money to the account details shown for that method.',
         'Submit the transaction ID so our team can check the payment.',
         'Once the payment is verified, the amount is credited to your wallet.',
       ] },
       { p: 'The funds are added after verification, so keep your transaction ID and the receipt until the amount appears in your wallet.' },
       { h2: 'Paying for an order' },
-      { p: 'Choose a product and a plan, add any details the order form asks for, and pay from your wallet balance at checkout. Prices are shown in PKR for every plan.' },
+      { p: 'Choose a product and a plan, add any details the order form asks for, and pay from your wallet balance at checkout. Prices are shown for every plan in your chosen currency, USDT or PKR.' },
       { h2: 'Your wallet history' },
       { p: 'Every credit and debit in your wallet is recorded in a ledger that you can see in your dashboard, so you can always check where your balance went.' },
       { h2: 'Need help?' },
@@ -102,4 +103,5 @@ export const POSTS: Post[] = [
     ],
   },
 ];
+export const POSTS: Post[] = [...MORE_POSTS, ...BASE_POSTS];
 export const getPost = (slug: string) => POSTS.find((p) => p.slug === slug);
