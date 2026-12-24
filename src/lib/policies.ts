@@ -42,7 +42,7 @@ ${brand.name} is operated by ${brand.parent}.`,
     body: `${brand.name} delivers digital products and services only. Nothing is shipped physically, so there are no shipping charges or courier delays.
 
 How you pay
-Add funds to your ${brand.name} wallet with Bank Transfer, Easypaisa or JazzCash, then pay for orders from the wallet. Funds are added after our team verifies your payment, so please submit the transaction ID (and a screenshot) when you add funds.
+Add funds to your ${brand.name} wallet with USDT, Bank Transfer, Easypaisa or JazzCash, then pay for orders from the wallet. Funds are added after our team verifies your payment, so please submit the transaction ID (and a screenshot) when you add funds.
 
 How delivery works
 • Automatic products: delivered as soon as your order is placed and paid from your wallet. Delivery details appear in your order and are also sent to your registered email where email is enabled.

@@ -4,6 +4,8 @@ export const setDisplayCurrency = (c: 'PKR' | 'USDT', r: number) => { cur = c; r
 export const displayCurrency = () => cur;
 export const usdtRate = () => rate;
 export const usdtToPaisa = (usdt: number) => Math.round(usdt * rate * 100);
+/** US dollar text for page descriptions (always USD, regardless of the visitor's display currency). */
+export const usd = (paisa: number) => `US$${(paisa / 100 / rate).toFixed(2)}`;
 export const fmtUsdt = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' USDT';
 export const pkr = (paisa: number | null | undefined) => {
   const v = (paisa ?? 0) / 100;

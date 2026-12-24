@@ -40,7 +40,7 @@ export const POSTS: Post[] = [
   {
     slug: 'how-to-choose-digital-services-safely',
     title: 'How to Choose Digital Services Safely Online',
-    description: 'A practical checklist for buying digital products and subscriptions online in Pakistan without losing money or account access.',
+    description: 'A practical checklist for buying digital products and subscriptions online, anywhere in the world, without losing money or account access.',
     published: '2026-11-19', updated: '2026-11-19', minutes: 5,
     related: [{ to: '/page/refund', label: 'Refund Policy' }, { to: '/support', label: 'Support and FAQ' }],
     body: [
@@ -79,7 +79,7 @@ export const POSTS: Post[] = [
   {
     slug: 'how-the-bmart-wallet-works',
     title: 'How the B-MART Wallet Works: Add Funds and Pay',
-    description: 'How to add money to your B-MART wallet with Bank Transfer, Easypaisa or JazzCash, and how wallet payments work at checkout.',
+    description: 'How to add money to your B-MART wallet with USDT, Bank Transfer, Easypaisa or JazzCash, and how wallet payments work at checkout.',
     published: '2026-11-19', updated: '2026-11-19', minutes: 4,
     related: [{ to: '/products', label: 'Browse products' }, { to: '/support', label: 'Support and FAQ' }],
     body: [

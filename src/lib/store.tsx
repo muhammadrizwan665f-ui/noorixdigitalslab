@@ -25,7 +25,8 @@ const readCart = (): CartLine[] => { try { return JSON.parse(localStorage.getIte
 export function AppProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me>(empty); const [ready, setReady] = useState(false); const [settings, setSettings] = useState<Settings>({});
   const [cart, setCart] = useState<CartLine[]>(readCart); const [toasts, setToasts] = useState<{ id: number; msg: string; kind: string }[]>([]);
-  const [pref, setPref] = useState<'PKR' | 'USDT'>(() => { try { return localStorage.getItem('nx_currency') === 'USDT' ? 'USDT' : 'PKR'; } catch { return 'PKR'; } });
+  const [pref, setPref] = useState<'PKR' | 'USDT'>(() => { try { const saved = localStorage.getItem('nx_currency'); if (saved === 'USDT' || saved === 'PKR') return saved; } catch { /* private mode */ }
+    const geo = (window as unknown as { __GEO?: string }).__GEO; return geo && geo !== 'PK' ? 'USDT' : 'PKR'; });   // first visit: dollars for visitors outside Pakistan
   const usdtOn = settings.usdt_enabled !== '0'; const currency: 'PKR' | 'USDT' = usdtOn ? pref : 'PKR';
   setDisplayCurrency(currency, Number(settings.usdt_rate) || 290);   // set during render so every child formats with the right currency
   const setCurrency = useCallback((c: 'PKR' | 'USDT') => { setPref(c); try { localStorage.setItem('nx_currency', c); } catch { /* private mode */ } }, []);

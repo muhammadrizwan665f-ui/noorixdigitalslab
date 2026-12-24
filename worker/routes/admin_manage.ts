@@ -259,12 +259,13 @@ manage.get('/settings', requireSuper, async (c) => c.json(await getSettings(c.en
 manage.put('/settings', requireSuper, async (c) => {
   const i = await body(c, z.record(z.string().max(2000)));
   const allowed = ['site_name', 'tagline', 'whatsapp', 'support_email', 'announcement', 'announcement_active', 'hero_title', 'hero_subtitle', 'maintenance', 'min_deposit', 'registration_open', 'require_email_verification', 'brand_name', 'brand_tagline', 'brand_parent', 'brand_slogan', 'contact_address', 'social_facebook', 'social_instagram', 'social_tiktok', 'social_youtube', 'social_x',
-    'bonus_enabled', 'bonus_t1_min', 'bonus_t1_pct', 'bonus_t2_min', 'bonus_t2_pct', 'referral_enabled', 'referral_reward_referrer', 'referral_reward_new_user', 'referral_min_deposit', 'deposit_eta', 'alert_email', 'meta_pixel_id', 'usdt_enabled', 'usdt_rate'];
+    'bonus_enabled', 'bonus_t1_min', 'bonus_t1_pct', 'bonus_t2_min', 'bonus_t2_pct', 'referral_enabled', 'referral_reward_referrer', 'referral_reward_new_user', 'referral_min_deposit', 'deposit_eta', 'alert_email', 'meta_pixel_id', 'usdt_enabled', 'usdt_rate', 'google_site_verification', 'bing_site_verification'];
   for (const [k, v] of Object.entries(i)) if (k.startsWith('social_') && v && !/^https:\/\/[^\s]+$/.test(v)) throw bad(`${k.replace('social_', '')} link must start with https://`);
   if (i.brand_name !== undefined && i.brand_name.trim().length < 2) throw bad('Brand name is required');
   for (const k of ['bonus_t1_min', 'bonus_t2_min', 'referral_reward_referrer', 'referral_reward_new_user', 'referral_min_deposit']) if (i[k] !== undefined && !(Number(i[k]) >= 0 && Number(i[k]) <= 1_000_000)) throw bad(`${k} must be a number (PKR)`);
   for (const k of ['bonus_t1_pct', 'bonus_t2_pct']) if (i[k] !== undefined && !(Number(i[k]) >= 0 && Number(i[k]) <= 50)) throw bad(`${k} must be between 0 and 50`);
   if (i.usdt_rate && !(Number(i.usdt_rate) >= 1 && Number(i.usdt_rate) <= 100000)) throw bad('USDT rate must be a number of PKR per 1 USDT (1–100000)');
+  for (const k of ['google_site_verification', 'bing_site_verification']) if (i[k] && !/^[\w-]{10,120}$/.test(i[k])) throw bad('Paste only the verification code (letters, digits, - and _), not the whole tag');
   if (i.meta_pixel_id && !/^\d{5,20}$/.test(i.meta_pixel_id)) throw bad('Meta Pixel ID must be digits only');
   if (i.alert_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(i.alert_email)) throw bad('Alert email is not a valid address');
   const st = Object.entries(i).filter(([k]) => allowed.includes(k)).map(([k, v]) => c.env.DB.prepare(`INSERT INTO site_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=${NOW}`).bind(k, v));

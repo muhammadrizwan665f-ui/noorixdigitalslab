@@ -5,7 +5,7 @@ import { post, ApiError } from '../lib/api';
 import { Button, Field, Icon } from '../components/ui';
 import { Logo } from '../components/Brand';
 
-const PERKS: [string, string][] = [['bolt', 'Instant delivery on automatic products'], ['wallet', 'One PKR wallet for every purchase'], ['shield', 'Encrypted deliveries and a full wallet ledger'], ['headset', 'Support tickets and WhatsApp help']];
+const PERKS: [string, string][] = [['bolt', 'Instant delivery on automatic products'], ['wallet', 'One wallet for every purchase — pay in USDT or PKR'], ['shield', 'Encrypted deliveries and a full wallet ledger'], ['headset', 'Support tickets and WhatsApp help']];
 const Shell = ({ title, sub, children }: { title: string; sub?: string; children: React.ReactNode }) => { const { brand } = useApp(); return (
   <div className="container-x grid min-h-[75vh] items-center py-10 lg:grid-cols-2 lg:gap-14">
     <div className="relative hidden overflow-hidden rounded-3xl bg-gradient-to-br from-navy-950 via-navy-900 to-navy-700 p-10 text-white lg:block">

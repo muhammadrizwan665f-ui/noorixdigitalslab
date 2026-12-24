@@ -31,12 +31,12 @@ test('homepage: own title/description, canonical, OG/Twitter, valid Organization
 test('product page: unique head, Product + Offer JSON-LD from real plan data, breadcrumbs, no invented reviews/ratings', async () => {
   const { get, slug } = await setup(); const r = await get('/products/' + slug); const h = await r.text();
   assert.equal(r.status, 200); assert.equal(canonical(h), `https://bmart.store/products/${slug}`); assert.equal(meta(h, 'robots'), 'index,follow');
-  assert.match(h, /<title>Real Tool Price in Pakistan/); assert.match(meta(h, 'description')!, /From PKR 1,500/);
+  assert.match(h, /<title>Real Tool — Buy Online, Instant Delivery/); assert.match(meta(h, 'description')!, /From US\$5\.17/);
   const p = ld(h).find((x) => x['@type'] === 'Product'); assert.ok(p); assert.equal(p.name, 'Real Tool');
-  assert.equal(p.offers['@type'], 'AggregateOffer'); assert.equal(p.offers.lowPrice, '1500.00'); assert.equal(p.offers.highPrice, '12000.00'); assert.equal(p.offers.priceCurrency, 'PKR'); assert.equal(p.offers.offerCount, 2); assert.equal(p.offers.availability, 'https://schema.org/InStock');
+  assert.equal(p.offers['@type'], 'AggregateOffer'); assert.equal(p.offers.lowPrice, '5.17'); assert.equal(p.offers.highPrice, '41.38'); assert.equal(p.offers.priceCurrency, 'USD'); assert.equal(p.offers.offerCount, 2); assert.equal(p.offers.availability, 'https://schema.org/InStock');
   const bc = ld(h).find((x) => x['@type'] === 'BreadcrumbList'); assert.deepEqual(bc.itemListElement.map((i: any) => i.item), ['https://bmart.store/', 'https://bmart.store/products', 'https://bmart.store/category/ai-tools', `https://bmart.store/products/${slug}`]);
   assert.ok(!/aggregateRating|"review"|ratingValue|reviewCount/i.test(h), 'no fabricated rating or review data');
-  assert.match(h, /<h1>Real Tool<\/h1>/); assert.match(h, /Monthly[^<]*PKR 1,500/);
+  assert.match(h, /<h1>Real Tool<\/h1>/); assert.match(h, /Monthly[^<]*US\$5\.17/);
 });
 
 test('demo/seeded products are noindex and carry no Product schema; unknown products and pages are real 404s', async () => {
@@ -105,4 +105,15 @@ test('Google Tag Manager: exactly one head script and one noscript iframe (right
     assert.match(h, /'dataLayer','GTM-TVLLGQ36'/); assert.ok(h.indexOf('gtm.js') < h.indexOf('<title>'), 'GTM is high in <head>');
     assert.match(h, /<body>\s*<!-- Google Tag Manager \(noscript\) -->\s*<noscript><iframe src="https:\/\/www\.googletagmanager\.com\/ns\.html\?id=GTM-TVLLGQ36"/);
   }
+});
+
+test('international SEO: worldwide copy, en_US locale, hreflang, geo hint, verification tags, real ratings only', async () => {
+  const { get, slug } = await setup();
+  const home = await (await get('/')).text();
+  assert.match(home, /Worldwide/); assert.ok(!/in Pakistan/.test(meta(home, 'description')!)); assert.match(home, /og:locale" content="en_US"/);
+  assert.match(home, /rel="alternate" hreflang="x-default" href="https:\/\/bmart\.store\/"/);
+  assert.ok(ld(home).some((x) => x['@type'] === 'Organization' && x.areaServed === 'Worldwide'));
+  const priv = await (await get('/login')).text(); assert.ok(!/hreflang/.test(priv), 'no hreflang on noindex pages');
+  assert.ok(!/window\.__GEO/.test(home));            // no country header in tests
+  const p = await (await get('/products/' + slug)).text(); assert.ok(!/ratingValue/.test(p));
 });

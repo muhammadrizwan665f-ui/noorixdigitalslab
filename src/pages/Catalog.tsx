@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearch } from '../lib/router';
 import { useApi, useApp } from '../lib/store';
 import { Badge, ErrorBox, Icon, Loading, Pagination, ProductArt, Empty } from '../components/ui';
 import { ProductCard } from '../components/ProductCard';
-import { pkr } from '../lib/format';
+import { pkr, usd } from '../lib/format';
 import { track } from '../lib/track';
 import { BuyHelpers, RatingLine, Reviews, TrustBadges } from '../components/Trust';
 import { useSeo, useNoindex } from '../lib/seo';
@@ -29,7 +29,7 @@ export function Products({ fixedCategory }: { fixedCategory?: string }) {
   const title = flag === 'deal' ? "Today's Deals" : flag === 'trending' ? 'Trending Products' : cats.data?.find((c) => c.slug === category)?.name ?? 'All Products';
   const cat = cats.data?.find((c) => c.slug === category);
   const intro = cat ? (cat.description?.trim() || CATEGORY_COPY[cat.slug]?.intro || GENERIC_CATEGORY_INTRO(cat.name)) : '';
-  useSeo(fixedCategory ? (cat ? `${cat.name} in Pakistan — Buy Online | ${brand.name}` : undefined) : `${title} — ${brand.name}`, fixedCategory ? intro && `${intro} Prices in PKR on ${brand.name}.`.slice(0, 158) : `Browse every digital product on ${brand.name}: streaming, AI tools, software and more. Compare plans and prices in PKR.`);
+  useSeo(fixedCategory ? (cat ? `${cat.name} — Buy Online, Worldwide Delivery | ${brand.name}` : undefined) : `${title} — ${brand.name}`, fixedCategory ? intro && `${intro} Prices in USD on ${brand.name}.`.slice(0, 158) : `Browse every digital product on ${brand.name}: streaming, AI tools, software and more. Compare plans and prices in USD.`);
   useNoindex(!!(fixedCategory && cats.data && !cat));
   if (fixedCategory && cats.data && !cat) return <div className="container-x py-20 text-center"><h1 className="text-3xl font-extrabold">Category not found</h1><p className="mt-2 text-slate-600">That category does not exist.</p><Link to="/products" className="btn-primary mt-6">All products</Link></div>;
   return (
@@ -76,7 +76,7 @@ export function ProductDetail({ slug }: { slug: string }) {
   const [planId, setPlanId] = useState(''); const [input, setIn] = useState<Record<string, string>>({}); const [tab, setTab] = useState('description'); const [err, setErr] = useState('');
   useEffect(() => { if (p) { setPlanId(p.plans.find((x: any) => x.inStock)?.id ?? p.plans[0]?.id ?? ''); } }, [p]);
   useEffect(() => { if (p) track('view_item', { item_id: p.id, item_name: p.name, value: Math.min(...p.plans.map((x: any) => x.price)) / 100 }); }, [p?.id]);
-  useSeo(p ? (p.seoTitle || `${p.name} Price in Pakistan — Buy Online | ${brand.name}`).slice(0, 70) : undefined, p ? (p.seoDescription || `${p.shortDescription || p.name} From ${pkr(Math.min(...p.plans.map((x: any) => x.price)))}.`).slice(0, 158) : undefined);
+  useSeo(p ? (p.seoTitle || `${p.name} — Buy Online, Instant Delivery | ${brand.name}`).slice(0, 70) : undefined, p ? (p.seoDescription || `${p.shortDescription || p.name} From ${usd(Math.min(...p.plans.map((x: any) => x.price)))}.`).slice(0, 158) : undefined);
   useNoindex(!loading && (!!error || !p));
   if (loading) return <Loading />; if (error || !p) return <div className="container-x py-10"><ErrorBox message={error || 'Product not found'} /></div>;
   const plan = p.plans.find((x: any) => x.id === planId);

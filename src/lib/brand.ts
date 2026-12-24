@@ -7,7 +7,7 @@ export const BRAND_DEFAULTS = {
   tagline: 'Your Digital Shopping Destination',
   parent: 'Noorix Digital Lab',
   slogan: 'Your Digital World, One Marketplace.',
-  promo: 'Instant delivery on automatic products · Easypaisa, JazzCash & bank transfer · WhatsApp support',
+  promo: 'Instant delivery on automatic products · USDT, bank transfer & local wallets · WhatsApp support',
 };
 export interface Brand { name: string; tagline: string; parent: string; slogan: string }
 export const brandFrom = (s: Record<string, string>): Brand => ({

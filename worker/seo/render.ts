@@ -3,12 +3,12 @@ import { CARD_SQL, WHERE_LIVE, card } from '../routes/public';
 import { getSettings } from '../lib/notify';
 import { POSTS, getPost, type Block } from '../../src/content/blog';
 import { CATEGORY_COPY, GENERIC_CATEGORY_INTRO } from '../../src/content/categories';
-import { clip, esc, jsonLd, money, pkr } from './util';
+import { clip, esc, jsonLd, moneyUsd, usd } from './util';
 
 /** One fully described page: everything the head and the crawler-readable body need. */
 export interface SeoPage {
   status: number; brand: string; title: string; description: string; canonical: string; robots: string;
-  ogType: 'website' | 'article' | 'product'; image: string; ld: unknown[]; body: string; redirect?: string; cache: boolean;
+  ogType: 'website' | 'article' | 'product'; image: string; ld: unknown[]; body: string; redirect?: string; cache: boolean; extraHead?: string;
 }
 
 const PRIVATE = /^\/(admin|dashboard|cart|login|register|forgot-password|reset-password|verify-email|track-order)(\/|$)/;
@@ -17,7 +17,7 @@ const POLICY_TITLES: Record<string, string> = { terms: 'Terms & Conditions', pri
 const crumbs = (site: string, items: [string, string][]) => ({ '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: items.map(([name, path], i) => ({ '@type': 'ListItem', position: i + 1, name, item: site + path })) });
 const crumbHtml = (items: [string, string][]) => `<nav aria-label="Breadcrumb"><ol class="bc">${items.map(([n, p], i) => `<li>${i < items.length - 1 ? `<a href="${esc(p)}">${esc(n)}</a>` : esc(n)}</li>`).join('')}</ol></nav>`;
 const blocks = (b: Block[]) => b.map((x) => ('h2' in x ? `<h2>${esc(x.h2)}</h2>` : 'p' in x ? `<p>${esc(x.p)}</p>` : 'ul' in x ? `<ul>${x.ul.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : `<ol>${x.ol.map((i) => `<li>${esc(i)}</li>`).join('')}</ol>`)).join('');
-const productList = (items: any[]) => `<ul class="plist">${items.map((p) => `<li><a href="/products/${esc(p.slug)}">${esc(p.name)}</a> — ${esc(p.shortDescription)}${p.fromPrice ? ` <span>From ${esc(pkr(p.fromPrice))}</span>` : ''}</li>`).join('')}</ul>`;
+const productList = (items: any[], fmt: (n: number) => string) => `<ul class="plist">${items.map((p) => `<li><a href="/products/${esc(p.slug)}">${esc(p.name)}</a> — ${esc(p.shortDescription)}${p.fromPrice ? ` <span>From ${esc(fmt(p.fromPrice))}</span>` : ''}</li>`).join('')}</ul>`;
 const absImg = (site: string, url: string | null) => (url ? (url.startsWith('http') ? url : site + url) : `${site}/og-image.png`);
 
 export async function resolvePage(env: Env, rawPath: string, query: URLSearchParams): Promise<SeoPage> {
@@ -27,12 +27,16 @@ export async function resolvePage(env: Env, rawPath: string, query: URLSearchPar
   const parent = s.brand_parent?.trim() || 'Noorix Digital Lab';
   const tagline = s.brand_tagline?.trim() || 'Your Digital Shopping Destination';
   const path = rawPath;
-  const base = { status: 200, brand, robots: 'index,follow', ogType: 'website' as const, image: `${site}/og-image.png`, ld: [] as unknown[], body: '', cache: true };
+  const rate = Number(s.usdt_rate) > 0 ? Number(s.usdt_rate) : 290; const price = (n: number) => usd(n, rate);
+  const verify = (name: string, v?: string) => (v && /^[\w-]{10,120}$/.test(v.trim()) ? `<meta name="${name}" content="${esc(v.trim())}" />` : '');
+  const extraHead = [verify('google-site-verification', s.google_site_verification), verify('msvalidate.01', s.bing_site_verification)].filter(Boolean).join('\n  ');
+  const base = { status: 200, brand, robots: 'index,follow', ogType: 'website' as const, image: `${site}/og-image.png`, ld: [] as unknown[], body: '', cache: true, extraHead };
   const org = {
     '@context': 'https://schema.org', '@type': 'Organization', '@id': `${site}/#organization`, name: brand, url: site, logo: `${site}/logo.png`, slogan: tagline,
     parentOrganization: { '@type': 'Organization', name: parent },
     ...(s.support_email?.trim() ? { email: s.support_email.trim() } : {}),
-    contactPoint: [{ '@type': 'ContactPoint', contactType: 'customer support', ...(s.whatsapp ? { telephone: `+${s.whatsapp.replace(/\D/g, '')}` } : {}), areaServed: 'PK', availableLanguage: ['en', 'ur'] }],
+    contactPoint: [{ '@type': 'ContactPoint', contactType: 'customer support', ...(s.whatsapp ? { telephone: `+${s.whatsapp.replace(/\D/g, '')}` } : {}), areaServed: 'Worldwide', availableLanguage: ['en'] }],
+    areaServed: 'Worldwide',
     ...(() => { const same = ['social_facebook', 'social_instagram', 'social_tiktok', 'social_youtube', 'social_x'].map((k) => s[k]).filter((u) => /^https?:\/\//.test(u || '')); return same.length ? { sameAs: same } : {}; })(),
   };
   const website = { '@context': 'https://schema.org', '@type': 'WebSite', '@id': `${site}/#website`, url: site, name: brand, inLanguage: 'en', publisher: { '@id': `${site}/#organization` } };
@@ -50,12 +54,12 @@ export async function resolvePage(env: Env, rawPath: string, query: URLSearchPar
   if (path === '/') {
     const [c, f, feat] = await Promise.all([cats(), faqs(), env.DB.prepare(`${CARD_SQL} WHERE ${WHERE_LIVE} AND p.is_demo=0 ORDER BY p.is_featured DESC, p.is_trending DESC, p.sales_count DESC, p.created_at DESC LIMIT 12`).all()]);
     const items = feat.results.map(card);
-    return { ...base, canonical: `${site}/`, title: `${brand} — Buy Digital Subscriptions Online in Pakistan`,
-      description: clip(`Buy streaming, AI tools, software and digital subscriptions in Pakistan. Pay in PKR by Easypaisa, JazzCash or bank transfer. Powered by ${parent}.`, 158),
+    return { ...base, canonical: `${site}/`, title: `${brand} — Buy Digital Subscriptions & Software Online, Worldwide`,
+      description: clip(`Buy streaming, AI tools, software and digital subscriptions from anywhere in the world. Instant delivery, pay with USDT, bank transfer or local wallets. Powered by ${parent}.`, 158),
       ld: [org, website, ...(f.length ? [faqLd(f)] : [])],
-      body: `<h1>${esc(brand)} — ${esc(tagline)}</h1><p>${esc(brand)} is an online store for digital subscriptions and services in Pakistan. Browse streaming, AI tools, software and other digital products, compare the plans, see the price in PKR and order from your wallet balance. Powered by ${esc(parent)}.</p>
+      body: `<h1>${esc(brand)} — ${esc(tagline)}</h1><p>${esc(brand)} is an international online store for digital subscriptions and services, serving customers worldwide. Browse streaming, AI tools, software and other digital products, compare the plans, see the price in US dollars (USDT) or Pakistani rupees and order from your wallet balance. Powered by ${esc(parent)}.</p>
         <h2>Categories</h2><ul>${c.map((x: any) => `<li><a href="/category/${esc(x.slug)}">${esc(x.name)}</a></li>`).join('')}</ul>
-        <h2>Featured products</h2>${productList(items)}<p><a href="/products">View all products</a></p>${faqHtml(f)}` };
+        <h2>Featured products</h2>${productList(items, price)}<p><a href="/products">View all products</a></p>${faqHtml(f)}` };
   }
 
   if (path === '/products') {
@@ -68,9 +72,9 @@ export async function resolvePage(env: Env, rawPath: string, query: URLSearchPar
     const filtered = keys.length > 0;
     const rows = await env.DB.prepare(`${CARD_SQL} WHERE ${WHERE_LIVE} ORDER BY p.sales_count DESC, p.created_at DESC LIMIT 48`).all();
     return { ...base, canonical: `${site}/products`, robots: filtered ? 'noindex,follow' : 'index,follow', title: `All Digital Products & Subscriptions — ${brand}`,
-      description: `Browse every digital product on ${brand}: streaming, AI tools, software and more. Compare plans and prices in PKR.`,
+      description: `Browse every digital product on ${brand}: streaming, AI tools, software and more. Compare plans and prices in USD.`,
       ld: [crumbs(site, [['Home', '/'], ['All Products', '/products']])],
-      body: `${crumbHtml([['Home', '/'], ['All Products', '/products']])}<h1>All Products</h1>${productList(rows.results.map(card))}` };
+      body: `${crumbHtml([['Home', '/'], ['All Products', '/products']])}<h1>All Products</h1>${productList(rows.results.map(card), price)}` };
   }
 
   let m: RegExpMatchArray | null;
@@ -82,9 +86,9 @@ export async function resolvePage(env: Env, rawPath: string, query: URLSearchPar
     const items = rows.results.map(card); const copy = CATEGORY_COPY[slug];
     const intro = cat.description?.trim() || copy?.intro || GENERIC_CATEGORY_INTRO(cat.name);
     const trail: [string, string][] = [['Home', '/'], ['All Products', '/products'], [cat.name, `/category/${slug}`]];
-    return { ...base, canonical: `${site}/category/${slug}`, robots: items.length ? ([...query.keys()].length ? 'noindex,follow' : 'index,follow') : 'noindex,follow', title: `${cat.name} in Pakistan — Buy Online | ${brand}`,
-      description: clip(`${intro} Prices in PKR on ${brand}.`, 158), ld: [crumbs(site, trail)],
-      body: `${crumbHtml(trail)}<h1>${esc(cat.name)}</h1><p>${esc(intro)}</p>${copy ? `<h2>Before you buy</h2><ul>${copy.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}<h2>${esc(cat.name)} products</h2>${productList(items)}` };
+    return { ...base, canonical: `${site}/category/${slug}`, robots: items.length ? ([...query.keys()].length ? 'noindex,follow' : 'index,follow') : 'noindex,follow', title: `${cat.name} — Buy Online, Worldwide Delivery | ${brand}`,
+      description: clip(`${intro} Prices in USD on ${brand}.`, 158), ld: [crumbs(site, trail)],
+      body: `${crumbHtml(trail)}<h1>${esc(cat.name)}</h1><p>${esc(intro)}</p>${copy ? `<h2>Before you buy</h2><ul>${copy.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}<h2>${esc(cat.name)} products</h2>${productList(items, price)}` };
   }
 
   if ((m = path.match(/^\/products\/([^/]+)$/))) {
@@ -102,18 +106,19 @@ export async function resolvePage(env: Env, rawPath: string, query: URLSearchPar
     const desc = (full.description || p.short_description || '').trim();
     const trail: [string, string][] = [['Home', '/'], ['All Products', '/products'], [p.category_name, `/category/${p.category_slug}`], [p.name, `/products/${p.slug}`]];
     const image = absImg(site, p.image_key ? `/files/${p.image_key}` : null);
-    const offer = (x: any) => ({ '@type': 'Offer', url: `${site}/products/${p.slug}`, priceCurrency: 'PKR', price: money(x.price), availability: x.inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock', seller: { '@id': `${site}/#organization` } });
+    const offer = (x: any) => ({ '@type': 'Offer', url: `${site}/products/${p.slug}`, priceCurrency: 'USD', price: moneyUsd(x.price, rate), availability: x.inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock', seller: { '@id': `${site}/#organization` } });
     const product: any = { '@context': 'https://schema.org', '@type': 'Product', name: p.name, description: clip(desc || p.name, 500), url: `${site}/products/${p.slug}`, image: [image], category: p.category_name,
-      offers: pl.length === 1 ? offer(pl[0]) : { '@type': 'AggregateOffer', priceCurrency: 'PKR', lowPrice: money(lo), highPrice: money(hi), offerCount: pl.length, availability: pl.some((x: any) => x.inStock) ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock', url: `${site}/products/${p.slug}`, offers: pl.map(offer) } };
+      ...(p.rating_count > 0 ? { aggregateRating: { '@type': 'AggregateRating', ratingValue: Number(p.rating_avg).toFixed(1), reviewCount: p.rating_count } } : {}),
+      offers: pl.length === 1 ? offer(pl[0]) : { '@type': 'AggregateOffer', priceCurrency: 'USD', lowPrice: moneyUsd(lo, rate), highPrice: moneyUsd(hi, rate), offerCount: pl.length, availability: pl.some((x: any) => x.inStock) ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock', url: `${site}/products/${p.slug}`, offers: pl.map(offer) } };
     return { ...base, ogType: 'product', image, canonical: `${site}/products/${p.slug}`, robots: p.is_demo ? 'noindex,follow' : 'index,follow',
-      title: clip(full.seo_title?.trim() || `${p.name} Price in Pakistan — Buy Online | ${brand}`, 70),
-      description: clip(full.seo_description?.trim() || `${p.short_description || p.name} From ${pkr(lo)}. ${delivery}`, 158),
+      title: clip(full.seo_title?.trim() || `${p.name} — Buy Online, Instant Delivery | ${brand}`, 70),
+      description: clip(full.seo_description?.trim() || `${p.short_description || p.name} From ${price(lo)}. ${delivery}`, 158),
       ld: [crumbs(site, trail), ...(p.is_demo ? [] : [product])],
       body: `${crumbHtml(trail)}<h1>${esc(p.name)}</h1><p>${esc(p.short_description)}</p>${desc && desc !== p.short_description ? `<h2>About ${esc(p.name)}</h2><p>${esc(desc)}</p>` : ''}
         ${features.length ? `<h2>Features</h2><ul>${features.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>` : ''}
-        <h2>Plans and prices</h2><ul>${pl.map((x: any) => `<li>${esc(x.name)}${x.duration_label ? ` (${esc(x.duration_label)})` : ''} — ${esc(pkr(x.price))} — ${x.inStock ? 'In stock' : 'Out of stock'}</li>`).join('')}</ul>
+        <h2>Plans and prices</h2><ul>${pl.map((x: any) => `<li>${esc(x.name)}${x.duration_label ? ` (${esc(x.duration_label)})` : ''} — ${esc(price(x.price))} — ${x.inStock ? 'In stock' : 'Out of stock'}</li>`).join('')}</ul>
         <h2>Delivery</h2><p>${esc(delivery)}</p>${full.terms ? `<h2>Terms</h2><p>${esc(clip(full.terms, 1500))}</p>` : ''}
-        ${related.results.length ? `<h2>Related products</h2>${productList(related.results.map(card))}` : ''}` };
+        ${related.results.length ? `<h2>Related products</h2>${productList(related.results.map(card), price)}` : ''}` };
   }
 
   if (path === '/blog') {

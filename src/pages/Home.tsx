@@ -40,7 +40,7 @@ function AllProducts({ exclude }: { exclude?: Set<any> }) {
 export default function Home() {
   const isMobile = useIsMobile(); const { data, error, loading, reload } = useApi<any>('/public/home'); const nav = useNavigate(); const { settings, brand } = useApp(); const [q, setQ] = useState(''); const [slide, setSlide] = useState(0);
   const faqs = useApi<any[]>('/public/faqs');
-  useSeo(`${brand.name} — Buy Digital Subscriptions Online in Pakistan`, `Buy streaming, AI tools, software and digital subscriptions in Pakistan. Pay in PKR by Easypaisa, JazzCash or bank transfer. Powered by ${brand.parent}.`.slice(0, 158));
+  useSeo(`${brand.name} — Buy Digital Subscriptions & Software Online, Worldwide`, `Buy streaming, AI tools, software and digital subscriptions from anywhere in the world. Instant delivery, pay with USDT, bank transfer or local wallets. Powered by ${brand.parent}.`.slice(0, 158));
   const n = data?.banners?.length ?? 0;
   useEffect(() => { if (n < 2) return; const t = setInterval(() => setSlide((x) => (x + 1) % n), 7000); return () => clearInterval(t); }, [n]);
   if (loading) return <Loading />; if (error || !data) return <div className="container-x py-10"><ErrorBox message={error || 'Could not load'} retry={reload} /></div>;
@@ -106,7 +106,7 @@ export default function Home() {
 
       <section className="order-4 md:order-none container-x mt-16"><Head eyebrow="How it works" title="Three steps to your first order" />
         <div className="grid gap-4 md:grid-cols-3">
-          {[['wallet', 'Add funds', 'Send money by Bank Transfer, Easypaisa or JazzCash and submit the transaction ID. We verify it and credit your wallet.'], ['cart', 'Pick a product', 'Choose a plan, give us any details we need, and pay from your wallet balance.'], ['bolt', 'Get it delivered', 'Automatic items appear in your dashboard instantly. Manual items are delivered by our team and you are notified.']].map(([ic, t, d], i) => (
+          {[['wallet', 'Add funds', 'Send USDT, bank transfer or a local wallet payment and submit the transaction ID. We verify it and credit your wallet.'], ['cart', 'Pick a product', 'Choose a plan, give us any details we need, and pay from your wallet balance.'], ['bolt', 'Get it delivered', 'Automatic items appear in your dashboard instantly. Manual items are delivered by our team and you are notified.']].map(([ic, t, d], i) => (
             <div key={t} className="card relative p-6"><div className="flex items-center justify-between"><span className="grid h-12 w-12 place-items-center rounded-2xl bg-brand text-white shadow-glow"><Icon name={ic} /></span><span className="text-5xl font-black text-brand/20">{i + 1}</span></div><h3 className="mt-5 text-xl font-bold">{t}</h3><p className="mt-2 text-sm leading-relaxed text-slate-500">{d}</p></div>))}
         </div></section>
 
@@ -119,15 +119,15 @@ export default function Home() {
 
       <section className="order-4 md:order-none container-x mt-16"><div className="relative flex flex-col gap-5 overflow-hidden rounded-3xl border border-brand/40 bg-gradient-to-r from-navy-900 via-navy-800 to-navy-900 p-5 sm:p-6 lg:flex-row lg:items-center">
         <div className="flex items-center gap-4 lg:border-r lg:border-white/10 lg:pr-8"><Icon name="shield" className="h-12 w-12 shrink-0 text-brand drop-shadow-[0_0_14px_rgb(var(--brand)/.9)]" /><div className="text-lg font-bold leading-tight text-white">Safe, verified<br />payments</div></div>
-        <div className="grid flex-1 gap-4 sm:grid-cols-3">{[['wallet', 'Secure Payments', 'Easypaisa, JazzCash, bank'], ['bolt', 'Instant Activation', 'On automatic products'], ['headset', 'Dedicated Support', 'Tickets and WhatsApp']].map(([ic, t, d]) => <div key={t} className="flex items-center gap-3"><Icon name={ic} className="h-8 w-8 shrink-0 text-cyan2" /><div><div className="text-sm font-bold text-white">{t}</div><div className="text-xs text-slate-400">{d}</div></div></div>)}</div>
+        <div className="grid flex-1 gap-4 sm:grid-cols-3">{[['wallet', 'Secure Payments', 'USDT, bank, local wallets'], ['bolt', 'Instant Activation', 'On automatic products'], ['headset', 'Dedicated Support', 'Tickets and WhatsApp']].map(([ic, t, d]) => <div key={t} className="flex items-center gap-3"><Icon name={ic} className="h-8 w-8 shrink-0 text-cyan2" /><div><div className="text-sm font-bold text-white">{t}</div><div className="text-xs text-slate-400">{d}</div></div></div>)}</div>
         <div className="rounded-2xl bg-gradient-to-r from-brand to-brand-600 px-8 py-3 text-center shadow-glow"><div className="text-xs text-white/80">Powered by</div><div className="text-2xl font-black italic text-white">{brand.name}</div></div>
       </div></section>
 
       <section className="order-4 md:order-none container-x mt-16" aria-labelledby="about-store">
-        <h2 id="about-store" className="text-2xl font-extrabold sm:text-3xl">Buy digital subscriptions online in Pakistan</h2>
+        <h2 id="about-store" className="text-2xl font-extrabold sm:text-3xl">Buy digital subscriptions online, from anywhere in the world</h2>
         <div className="mt-3 max-w-3xl space-y-3 text-sm leading-relaxed text-slate-600 sm:text-base">
-          <p>{brand.name} is an online store for digital subscriptions and services. Browse streaming, AI tools, software and other digital products, compare the plans, see every price in PKR and order from your wallet balance. {brand.name} is powered by {brand.parent}.</p>
-          <p>Every product page shows the plans, the duration, whether the item is in stock and how it is delivered: instantly for automatic products, or by our team for manual ones. Add funds to your wallet with Bank Transfer, Easypaisa or JazzCash, and contact us on WhatsApp or through a support ticket if you need help.</p>
+          <p>{brand.name} is an online store for digital subscriptions and services. Browse streaming, AI tools, software and other digital products, compare the plans, see every price in US dollars (USDT) or Pakistani rupees and order from your wallet balance. {brand.name} is powered by {brand.parent}.</p>
+          <p>Every product page shows the plans, the duration, whether the item is in stock and how it is delivered: instantly for automatic products, or by our team for manual ones. Add funds to your wallet with USDT, bank transfer, Easypaisa or JazzCash, and contact us on WhatsApp or through a support ticket if you need help.</p>
         </div>
         {cats.length > 0 && <><h3 className="mt-6 text-lg font-bold">Popular categories</h3><ul className="mt-2 flex flex-wrap gap-2 text-sm">{cats.map((c) => <li key={c.slug}><Link to={`/category/${c.slug}`} className="inline-block rounded-full border border-line px-3.5 py-1.5 font-medium hover:border-brand hover:text-brand">{c.name}</Link></li>)}</ul></>}
         <p className="mt-4 text-sm text-slate-500">New to digital subscriptions? Read <Link to="/blog/how-digital-subscriptions-work" className="text-brand hover:underline">how digital subscriptions work</Link> and <Link to="/blog/how-to-choose-digital-services-safely" className="text-brand hover:underline">how to choose digital services safely</Link>.</p>

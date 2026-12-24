@@ -11,12 +11,14 @@ seo.get('/robots.txt', (c) => c.text(robotsTxt(c.env.SITE_URL), 200, { 'Cache-Co
 const MINIMAL = '<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title></title></head><body><div id="root"></div></body></html>';
 const CSS = '<style>#ssr{max-width:56rem;margin:0 auto;padding:2rem 1rem;font:16px/1.6 system-ui,sans-serif;color:#0f172a}[data-mode=dark] #ssr{color:#e2e8f0}#ssr h1{font-size:1.75rem;line-height:1.2;margin:.5rem 0 1rem}#ssr h2{font-size:1.25rem;margin:1.5rem 0 .5rem}#ssr a{color:#087bff}#ssr .bc{display:flex;flex-wrap:wrap;gap:.5rem;list-style:none;padding:0;font-size:.85rem}#ssr .bc li+li:before{content:"/";margin-right:.5rem}#ssr .plist{padding-left:1.1rem}</style>';
 
-export function renderHtml(template: string, p: SeoPage, site: string, brand: string): string {
+export function renderHtml(template: string, p: SeoPage, site: string, brand: string, geo = ''): string {
   const head = [
     `<title>${esc(p.title)}</title>`, `<meta name="description" content="${esc(p.description)}" />`, `<meta name="robots" content="${esc(p.robots)}" />`, `<link rel="canonical" href="${esc(p.canonical)}" />`,
-    `<meta property="og:type" content="${p.ogType === 'product' ? 'website' : p.ogType}" />`, `<meta property="og:site_name" content="${esc(brand)}" />`, `<meta property="og:locale" content="en_PK" />`,
+    `<meta property="og:type" content="${p.ogType === 'product' ? 'website' : p.ogType}" />`, `<meta property="og:site_name" content="${esc(brand)}" />`, `<meta property="og:locale" content="en_US" />`,
     `<meta property="og:title" content="${esc(p.title)}" />`, `<meta property="og:description" content="${esc(p.description)}" />`, `<meta property="og:url" content="${esc(p.canonical)}" />`, `<meta property="og:image" content="${esc(p.image)}" />`,
     `<meta name="twitter:card" content="summary_large_image" />`, `<meta name="twitter:title" content="${esc(p.title)}" />`, `<meta name="twitter:description" content="${esc(p.description)}" />`, `<meta name="twitter:image" content="${esc(p.image)}" />`,
+    ...(p.robots.startsWith('index') ? [`<link rel="alternate" hreflang="en" href="${esc(p.canonical)}" />`, `<link rel="alternate" hreflang="x-default" href="${esc(p.canonical)}" />`] : []),
+    ...(p.extraHead ? [p.extraHead] : []), ...(/^[A-Z]{2}$/.test(geo) ? [`<script>window.__GEO="${geo}"</script>`] : []),
     ...p.ld.map((o) => `<script type="application/ld+json">${jsonLd(o)}</script>`), p.body ? CSS : '',
   ].join('\n  ');
   let html = template
@@ -53,7 +55,7 @@ export async function pageHandler(c: any) {
   let page: SeoPage;
   try { page = await resolvePage(c.env, url.pathname, url.searchParams); } catch (e) { console.error('seo render failed', e); return c.env.ASSETS ? c.env.ASSETS.fetch(c.req.raw) : c.text('Error', 500); }
   if (page.redirect) return c.redirect(page.redirect, 301);
-  const html = renderHtml(await template(c), page, site, page.brand);
+  const html = renderHtml(await template(c), page, site, page.brand, String((c.req.raw as any).cf?.country ?? ''));
   const h: Record<string, string> = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': page.cache ? 'public, max-age=0, must-revalidate' : 'no-store' };
   if (page.robots.startsWith('noindex')) h['X-Robots-Tag'] = page.robots;
   return c.body(c.req.method === 'HEAD' ? null : html, page.status as any, h);
