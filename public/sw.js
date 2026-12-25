@@ -4,10 +4,12 @@ self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('push', (e) => {
   let a = {};
   try { a = e.data.json(); } catch { /* shown with the text below */ }
-  e.waitUntil(self.registration.showNotification(a.title || 'B-MART admin', {
+  // Open admin tabs show the alert too, in case Windows hides the desktop one.
+  const tell = self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((tabs) => tabs.forEach((c) => c.postMessage({ alert: a })));
+  e.waitUntil(Promise.all([tell, self.registration.showNotification(a.title || 'B-MART admin', {
     body: a.body || 'Something new needs your attention.', icon: '/logo.png', badge: '/favicon.png',
     tag: a.tag || undefined, renotify: !!a.tag, requireInteraction: true, data: { link: a.link || '/admin' },
-  }));
+  })]));
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();

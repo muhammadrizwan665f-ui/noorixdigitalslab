@@ -21,6 +21,13 @@ const like = (q: string) => `%${q.replace(/[%_]/g, '')}%`;
 // ── desktop alerts (each staff member, for their own browser)
 const Endpoint = z.string().max(1000).refine(isPushService, 'This browser uses a notification service that is not supported');
 ops.get('/desktop', async (c) => c.json({ publicKey: await publicKey(c.env) }));
+/** New alerts for an open admin tab. The first call only says where to start from. */
+ops.get('/desktop/new', async (c) => {
+  const after = c.req.query('after') ?? '';
+  if (!/^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(after)) return c.json({ after: new Date().toISOString(), items: [] });
+  const { results } = await c.env.DB.prepare("SELECT id,title,body,link,created_at FROM notifications WHERE user_id=? AND type='admin' AND created_at>? ORDER BY created_at LIMIT 10").bind(c.get('user')!.id, after).all<any>();
+  return c.json({ after: results.at(-1)?.created_at ?? after, items: results });
+});
 ops.post('/desktop/subscribe', async (c) => {
   const i = await body(c, z.object({ endpoint: Endpoint, p256dh: z.string().regex(/^[\w-]{87}$/), auth: z.string().regex(/^[\w-]{22}$/) }));
   await subscribe(c.env, c.get('user')!.id, { ...i, device: (c.req.header('user-agent') ?? '').slice(0, 200) });

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Link } from '../lib/router';
 import { get, post, type ApiError } from '../lib/api';
 import { useApp } from '../lib/store';
 import { Icon } from '../components/ui';
@@ -17,9 +18,49 @@ async function connect(key: string) {
   return sub.endpoint;
 }
 
+/** Two short tones. Browsers allow sound only after a click somewhere on the page. */
+let audio: AudioContext | null = null;
+function chime() {
+  try {
+    audio ??= new AudioContext(); void audio.resume();
+    [880, 1320].forEach((hz, i) => { const o = audio!.createOscillator(), g = audio!.createGain(), t = audio!.currentTime + i * 0.18; o.frequency.value = hz; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35); o.connect(g).connect(audio!.destination); o.start(t); o.stop(t + 0.4); });
+  } catch { /* no sound available */ }
+}
+
+/** Alerts inside the admin panel, with a sound. They don't depend on Windows, Chrome settings or a permission. */
+export function AlertPopups() {
+  const [items, setItems] = useState<{ id: string; title: string; body: string; link: string }[]>([]); const after = useRef('');
+  useEffect(() => {
+    let busy = false;
+    const check = async () => {
+      if (busy) return; busy = true;
+      try { const r = await get(`/admin/desktop/new?after=${encodeURIComponent(after.current)}`); after.current = r.after; if (r.items.length) { setItems((x) => [...r.items.reverse(), ...x].slice(0, 5)); chime(); } } catch { /* tried again shortly */ }
+      busy = false;
+    };
+    void check(); const t = setInterval(check, 15_000);
+    // A push arrives sooner than the next check.
+    const onPush = (e: MessageEvent) => { if (e.data?.alert && e.data.alert.tag !== 'test') void check(); };
+    const wake = () => { audio ??= typeof AudioContext === 'undefined' ? null : new AudioContext(); void audio?.resume(); };
+    navigator.serviceWorker?.addEventListener('message', onPush); window.addEventListener('pointerdown', wake, { once: true });
+    return () => { clearInterval(t); navigator.serviceWorker?.removeEventListener('message', onPush); window.removeEventListener('pointerdown', wake); };
+  }, []);
+  useEffect(() => { const plain = document.title.replace(/^\(\d+\) /, ''); document.title = items.length ? `(${items.length}) ${plain}` : plain; }, [items]);
+  const close = (id: string) => setItems((x) => x.filter((i) => i.id !== id));
+  return <div aria-live="assertive" className="fixed right-4 top-4 z-[60] w-[min(22rem,calc(100vw-2rem))] space-y-3">{items.map((i) => <div key={i.id} className="rounded-2xl border border-brand/50 bg-surface p-4 shadow-lift">
+    <div className="flex items-start gap-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand text-white"><Icon name="bell" className="h-4 w-4" /></span><div className="min-w-0"><div className="font-bold text-navy-900">{i.title}</div><p className="text-sm text-slate-600">{i.body}</p></div></div>
+    <div className="mt-3 flex justify-end gap-2"><button className="btn-ghost btn-sm" onClick={() => close(i.id)}>Dismiss</button><Link to={i.link || '/admin'} onClick={() => close(i.id)} className="btn-primary btn-sm">Open</Link></div></div>)}</div>;
+}
+
+/** Resolves true when this browser really receives the test alert. */
+const received = () => new Promise<boolean>((ok) => {
+  const done = (v: boolean) => { clearTimeout(t); navigator.serviceWorker.removeEventListener('message', on); ok(v); };
+  const on = (e: MessageEvent) => { if (e.data?.alert?.tag === 'test') done(true); };
+  const t = setTimeout(() => done(false), 12_000); navigator.serviceWorker.addEventListener('message', on);
+});
+
 /** One switch: this browser shows a desktop notification for every payment request and order. */
 export function DesktopAlerts() {
-  const { toast } = useApp(); const [on, setOn] = useState<boolean | null>(null); const [busy, setBusy] = useState(false);
+  const { toast } = useApp(); const [on, setOn] = useState<boolean | null>(null); const [busy, setBusy] = useState(false); const [result, setResult] = useState<'' | 'hidden' | 'lost'>('');
   useEffect(() => { void (async () => {
     if (!supported()) return setOn(false);
     const reg = await navigator.serviceWorker.getRegistration('/sw.js'); const sub = await reg?.pushManager.getSubscription();
@@ -29,11 +70,12 @@ export function DesktopAlerts() {
     try { await connect((await get('/admin/desktop')).publicKey); } catch { /* tried again on the next visit */ }
   })().catch(() => setOn(false)); }, []);
   const run = async (job: () => Promise<void>) => { setBusy(true); try { await job(); } catch (e) { toast((e as ApiError).message || 'Desktop alerts could not be changed', 'err'); } setBusy(false); };
+  const tryIt = async (endpoint: string) => { setResult(''); const arrives = received(); await post('/admin/desktop/test', { endpoint }); setResult((await arrives) ? 'hidden' : 'lost'); };
   const turnOn = () => run(async () => {
     if (!supported()) return toast('This browser can’t show desktop alerts. Use Chrome, Edge or Firefox on your computer.', 'err');
     if ((await Notification.requestPermission()) !== 'granted') return toast('Notifications are blocked. Click the icon left of the address bar, allow Notifications, then try again.', 'err');
     const endpoint = await connect((await get('/admin/desktop')).publicKey);
-    setOn(true); await post('/admin/desktop/test', { endpoint }); toast('Desktop alerts are on. A test alert is on its way.');
+    setOn(true); await tryIt(endpoint);
   });
   const turnOff = () => run(async () => {
     const sub = await (await navigator.serviceWorker.getRegistration('/sw.js'))?.pushManager.getSubscription();
@@ -42,11 +84,14 @@ export function DesktopAlerts() {
   });
   const test = () => run(async () => {
     const sub = await (await navigator.serviceWorker.getRegistration('/sw.js'))?.pushManager.getSubscription();
-    await post('/admin/desktop/test', { endpoint: sub!.endpoint }); toast('Test alert sent');
+    await tryIt(sub!.endpoint);
   });
   if (on === null) return null;
   if (!on) return <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface p-4">
     <div className="flex items-center gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand"><Icon name="bell" className="h-5 w-5" /></span><div><div className="font-semibold text-navy-900">Get desktop alerts</div><p className="text-sm text-slate-500">See new payments and orders on this computer, even when this tab is closed.</p></div></div>
     <button className="btn-primary btn-sm" disabled={busy} onClick={turnOn}>{busy ? 'Turning on…' : 'Turn on alerts'}</button></div>;
-  return <div className="mb-4 flex items-center justify-end gap-3 text-xs text-slate-500"><span className="flex items-center gap-1.5"><Icon name="bell" className="h-3.5 w-3.5 text-emerald-600" />Desktop alerts on</span><button className="font-medium underline" disabled={busy} onClick={test}>Send test</button><button className="font-medium underline" disabled={busy} onClick={turnOff}>Turn off</button></div>;
+  return <><div className="mb-4 flex items-center justify-end gap-3 text-xs text-slate-500"><span className="flex items-center gap-1.5"><Icon name="bell" className="h-3.5 w-3.5 text-emerald-600" />Desktop alerts on</span><button className="font-medium underline" disabled={busy} onClick={test}>{busy ? 'Testing…' : 'Send test'}</button><button className="font-medium underline" disabled={busy} onClick={turnOff}>Turn off</button></div>
+    {result && <div role="status" className="mb-5 rounded-2xl border border-line bg-surface p-4 text-sm text-slate-600"><div className="flex items-start justify-between gap-3"><div>{result === 'hidden' ? <><p className="font-semibold text-navy-900">Chrome received the test alert.</p><p className="mt-1">Did it also appear in the bottom right corner of your screen? If not, Windows is hiding it:</p>
+      <ol className="mt-2 list-decimal space-y-1 pl-5"><li>Open Windows Settings, System, Notifications.</li><li>Turn on Notifications, and turn off Do not disturb.</li><li>In the list below, turn on Google Chrome and its notification banners.</li><li>Press Send test again.</li></ol></>
+      : <><p className="font-semibold text-navy-900">The test alert didn’t reach this browser.</p><p className="mt-1">A VPN, firewall or antivirus may be blocking Google’s notification service. Alerts still appear here while an admin tab is open.</p></>}</div><button className="btn-ghost btn-sm shrink-0" onClick={() => setResult('')}>Close</button></div></div>}</>;
 }

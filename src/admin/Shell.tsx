@@ -3,7 +3,7 @@ import { Link, useNavigate, useRouter } from '../lib/router';
 import { useApp } from '../lib/store';
 import { Icon, ThemeMenu } from '../components/ui';
 import { Logo } from '../components/Brand';
-import { DesktopAlerts } from './DesktopAlerts';
+import { AlertPopups, DesktopAlerts } from './DesktopAlerts';
 
 const NAV: [string, string, string, string | null][] = [
   ['/admin', 'Dashboard', 'chart', 'dashboard.view'], ['/admin/orders', 'Orders', 'box', 'orders.view'], ['/admin/deposits', 'Deposits', 'wallet', 'deposits.review'], ['/admin/refunds', 'Refunds', 'refresh', 'refunds.manage'],
@@ -28,7 +28,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       <aside className="sticky top-0 hidden h-screen bg-navy-900 lg:block">{side}</aside>
       {open && <div className="fixed inset-0 z-50 lg:hidden"><div className="absolute inset-0 bg-black/50" onClick={() => setOpen(false)} /><aside className="absolute inset-y-0 left-0 w-64 bg-navy-900">{side}</aside></div>}
       <div className="min-w-0"><div className="sticky top-0 z-30 flex items-center gap-3 border-b border-line bg-surface px-4 py-3 lg:hidden"><button aria-label="Open menu" onClick={() => setOpen(true)}><Icon name="menu" /></button><span className="font-bold text-navy-900">Admin</span></div>
-        <main className="p-4 sm:p-6 lg:p-8"><DesktopAlerts />{children}</main></div>
+        <main className="p-4 sm:p-6 lg:p-8"><DesktopAlerts />{children}</main><AlertPopups /></div>
     </div>
   );
 }

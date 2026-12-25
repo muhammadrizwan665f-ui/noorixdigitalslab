@@ -78,16 +78,26 @@ test('customers can’t subscribe, odd addresses are refused, dead browsers are 
 
 test('the service worker shows the alert, and a click opens the right admin page', async () => {
   const { readFileSync } = await import('node:fs'); const { runInNewContext } = await import('node:vm');
-  const on: any = {}, shown: any[] = [], opened: string[] = []; let tabs: any[] = [];
+  const on: any = {}, shown: any[] = [], opened: string[] = []; let tabs: any[] = []; const told: any[] = [];
   const self: any = { addEventListener: (n: string, f: any) => { on[n] = f; }, skipWaiting() {}, location: { origin: 'https://bmart.store' }, registration: { showNotification: async (t: string, o: any) => { shown.push([t, o]); } }, clients: { claim() {}, matchAll: async () => tabs, openWindow: async (u: string) => { opened.push(u); } } };
   runInNewContext(readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8'), { self, URL });
   const fire = async (n: string, e: any) => { let p: any; on[n]({ ...e, waitUntil: (x: any) => { p = x; } }); await p; };
   assert.equal(on.fetch, undefined, 'never touches how the store loads');
+  tabs = [{ postMessage: (m: any) => told.push(m) }];
   await fire('push', { data: { json: () => ({ title: 'New order', body: 'PKR 500', link: '/admin/orders/NX1', tag: 'order-1' }) } });
-  assert.equal(shown[0][0], 'New order'); assert.equal(shown[0][1].body, 'PKR 500'); assert.equal(shown[0][1].renotify, true);
+  assert.equal(shown[0][0], 'New order'); assert.equal(shown[0][1].body, 'PKR 500'); assert.equal(shown[0][1].renotify, true); assert.equal(told[0].alert.title, 'New order'); tabs = [];
   await fire('push', { data: null }); assert.equal(shown[1][0], 'B-MART admin'); assert.equal(shown[1][1].renotify, false);
   const click = (link: string) => fire('notificationclick', { notification: { close() {}, data: { link } } });
   await click('/admin/orders/NX1'); assert.deepEqual(opened, ['https://bmart.store/admin/orders/NX1']);
   const went: string[] = []; tabs = [{ url: 'https://bmart.store/admin', focus: async () => {}, navigate: async (u: string) => { went.push(u); } }];
   await click('/admin/deposits'); assert.deepEqual(went, ['https://bmart.store/admin/deposits']); await click('https://evil.example/'); assert.equal(opened.length, 1);
+});
+
+test('an open admin tab gets each new alert once', async () => {
+  const x = await shop(); const first = (await x.admin.get('/api/admin/desktop/new')).json; assert.deepEqual(first.items, []);
+  await new Promise((r) => setTimeout(r, 5));
+  await x.c.post('/api/account/deposits', { methodCode: 'easypaisa', amount: 50000, reference: 'TID1234567' });
+  const second = (await x.admin.get(`/api/admin/desktop/new?after=${first.after}`)).json; assert.equal(second.items.length, 1); assert.equal(second.items[0].title, 'New deposit to verify');
+  assert.equal((await x.admin.get(`/api/admin/desktop/new?after=${second.after}`)).json.items.length, 0);
+  assert.equal((await x.c.get('/api/admin/desktop/new')).status, 403);
 });
