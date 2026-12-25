@@ -16,7 +16,7 @@ export function MethodPicker({ methods, value, onChange }: { methods: any[]; val
     const on = x.code === value;
     return <button key={x.code} type="button" role="radio" aria-checked={on} onClick={() => onChange(x.code)}
       className={`flex items-center gap-2.5 rounded-xl border p-2.5 text-left transition ${on ? 'border-brand bg-brand-50 ring-2 ring-brand/30' : 'border-slate-200 bg-white hover:border-slate-300'}`}>
-      <MethodLogo m={x} size={36} /><span className="min-w-0 text-sm font-semibold leading-tight text-navy-900">{x.name}</span>
+      <MethodLogo m={x} size={36} /><span className="min-w-0 text-sm font-semibold leading-tight text-navy-900">{x.name}{x.online && <span className="mt-0.5 block whitespace-nowrap text-[11px] font-semibold text-emerald-700">Auto Payment</span>}</span>
       {on && <svg viewBox="0 0 20 20" className="ml-auto h-4 w-4 shrink-0 text-brand" fill="currentColor" aria-hidden="true"><path d="M8 13.4 4.6 10l-1.2 1.2L8 15.8l9-9-1.2-1.2z" /></svg>}
     </button>; })}</div>;
 }

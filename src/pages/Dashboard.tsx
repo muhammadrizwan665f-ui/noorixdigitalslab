@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useRouter, useSearch } from '../lib/router';
 import { useApi, useApp } from '../lib/store';
 import { api, get, post, patch, ApiError } from '../lib/api';
@@ -92,7 +92,7 @@ export function Overview() {
 }
 
 function AddFunds({ onDone, initialOpen, initialAmount = '' }: { onDone: () => void; initialOpen: boolean; initialAmount?: string }) {
-  const { toast, refresh, settings, currency } = useApp(); const methods = useApi<any[]>('/public/payment-methods'); const usdt = currency === 'USDT'; const rate = usdtRate();
+  const { toast, refresh, settings, currency } = useApp(); const list = useApi<any[]>('/public/payment-methods'); const methods = { loading: list.loading, data: list.data && [...list.data].sort((a, b) => Number(!!b.online) - Number(!!a.online)) }; /* Auto Payment first */ const usdt = currency === 'USDT'; const rate = usdtRate();
   const toPk = (v: string) => (usdt ? usdtToPaisa(Number(v)) : toPaisa(v));   // what is typed -> PKR paisa (wallet is always PKR)
   const [open, setOpen] = useState(initialOpen); const [amount, setAmount] = useState(/^\d{1,7}$/.test(initialAmount) ? (usdt ? String(Math.ceil(Number(initialAmount) / rate * 100) / 100) : initialAmount) : ''); const [code, setCode] = useState(''); const [ref, setRef] = useState(''); const [sender, setSender] = useState(''); const [file, setFile] = useState<File | null>(null); const { busy, run } = useAction(); const [err, setErr] = useState(''); const [manual, setManual] = useState(false);
   const m = methods.data?.find((x) => x.code === code) ?? (usdt ? methods.data?.find((x) => /usdt|tether|trc20|bep20/i.test(x.code + x.name)) : undefined) ?? methods.data?.[0];
@@ -126,9 +126,10 @@ function AddFunds({ onDone, initialOpen, initialAmount = '' }: { onDone: () => v
           <div className="space-y-4"><div><span className="label">Amount ({usdt ? 'USDT' : 'PKR'})</span><div className="mb-2 flex flex-wrap gap-2">{(usdt ? [5, 10, 20, 50] : [500, 1000, 2000, 5000]).map((v) => <button type="button" key={v} onClick={() => setAmount(String(v))} className={`btn-outline btn-sm ${amount === String(v) ? '!border-brand !text-brand' : ''}`}>{usdt ? `${v} USDT` : `Rs. ${v.toLocaleString()}`}</button>)}</div><input className="input" type="number" min={usdt ? '0.01' : '1'} step={usdt ? '0.01' : '1'} required value={amount} onChange={(e) => setAmount(e.target.value)} aria-label={`Amount in ${usdt ? 'USDT' : 'PKR'}`} />{usdt && <p className="mt-1 text-xs text-slate-500">Rate: 1 USDT = {rate} PKR. Your wallet is credited in PKR{toPk(amount) > 0 ? <> (<b>PKR {(toPk(amount) / 100).toLocaleString('en-PK', { maximumFractionDigits: 2 })}</b>)</> : null}.</p>}</div>
             <div><span className="label">Payment method</span><MethodPicker methods={methods.data} value={m?.code} onChange={setCode} /></div>
             {m && !online && <MethodDetails m={m} amount={toPk(amount) > 0 ? toPk(amount) : undefined} />}</div>
-          {online ? <div className="space-y-4 self-start rounded-2xl border border-slate-200 bg-slate-50 p-4">
-            <p className="text-sm text-slate-700">The next page shows the {m.name} account to pay and the exact amount. Send the money, then enter the name on the account you paid from. Your wallet is topped up as soon as the payment is confirmed.</p>
-            {err && <p role="alert" className="text-sm text-red-600">{err}</p>}<Button loading={busy} className="btn-primary w-full">Continue to payment</Button>
+          {online ? <div className="space-y-4 self-start rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:p-5">
+            <div className="flex items-center gap-3"><span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-emerald-600 text-white"><Icon name="bolt" className="h-5 w-5" /></span><div><h3 className="font-bold text-navy-900">Auto Payment</h3><p className="text-sm font-medium text-emerald-700">Usually approved in about 5 minutes</p></div></div>
+            <ol className="space-y-2.5 text-sm text-slate-700">{[`Continue and send the exact amount to our ${m.name} account.`, 'Enter the name on the account you paid from.', 'Your wallet is topped up by itself. No screenshot needed.'].map((t, i) => <li key={t} className="flex gap-2.5"><span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-white text-xs font-bold text-navy-900 ring-1 ring-slate-200">{i + 1}</span>{t}</li>)}</ol>
+            {err && <p role="alert" className="text-sm text-red-600">{err}</p>}<Button loading={busy} className="btn-primary w-full">Continue to Auto Payment</Button>
             <p className="text-sm text-slate-600">Already sent it in the last hour? Don’t pay again. Continue and enter the name, and we will find it.</p></div>
           : <div className="space-y-4"><Field label="Transaction ID (TID)" required minLength={4} value={ref} onChange={(e) => setRef(e.target.value)} /><Field label="Sender name / account (optional)" value={sender} onChange={(e) => setSender(e.target.value)} />
             <label className="block"><span className="label">Payment screenshot (optional, PNG/JPG/PDF ≤ 3MB)</span><input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-2" /></label>
@@ -138,13 +139,30 @@ function AddFunds({ onDone, initialOpen, initialAmount = '' }: { onDone: () => v
   );
 }
 
+/** Follows open Auto Payments until they are approved, so nobody has to refresh or wonder whether to pay again. */
+function AutoPayments({ deposits, reload }: { deposits: any[]; reload: () => void }) {
+  const { refresh, toast } = useApp(); const open = deposits.filter((d) => d.online && d.status === 'pending' && d.checkoutUrl); const ids = open.map((d) => d.id).join(); const before = useRef<string[]>([]);
+  useEffect(() => {
+    const paid = before.current.filter((id: string) => deposits.find((d) => d.id === id)?.status === 'approved');
+    if (paid.length) { toast('Payment approved. Your wallet is topped up.'); refresh(); }
+    before.current = open.map((d) => d.id);
+  }, [deposits]);
+  useEffect(() => { if (!ids) return; const t = setInterval(() => { if (!document.hidden) reload(); }, 10_000); return () => clearInterval(t); }, [ids]);
+  if (!open.length) return null;
+  return <div className="mt-4 space-y-3">{open.map((d) => { const mins = (Date.now() - new Date(d.created_at).getTime()) / 60_000; return <div key={d.id} role="status" className="card flex flex-wrap items-center justify-between gap-3 border-emerald-200 p-4">
+    <div className="flex items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-600 text-white"><Icon name="bolt" className="h-5 w-5" /></span><div><div className="font-bold text-navy-900">Auto Payment of {pkr(d.amount)}</div>
+      <p className="max-w-prose text-sm text-slate-600">{d.review_note ? `${d.review_note}. You don’t need to pay again.` : mins < 10 ? 'Usually approved in about 5 minutes after you pay. This page updates by itself.' : 'Paid already? It is taking a little longer than usual, but your payment is safe. Please don’t pay again.'}</p></div></div>
+    <a className="btn-outline btn-sm" href={d.checkoutUrl}>Open payment</a></div>; })}</div>;
+}
+
 export function Wallet() {
   const sp = useSearch(); const [page, setPage] = useState(1); const { data, loading, error, reload } = useApi<any>(`/account/wallet?page=${page}&pageSize=10`); const { refresh } = useApp();
   if (loading && !data) return <Loading />; if (error || !data) return <ErrorBox message={error} retry={reload} />;
   return <><H>Wallet</H>
     <div className="card flex flex-wrap items-center justify-between gap-4 bg-gradient-to-r from-navy-900 to-navy-700 p-6 text-white"><div><div className="text-sm text-slate-300">Available balance</div><div className="text-3xl font-extrabold">{pkr(data.balance)}</div></div></div>
     <div className="mt-4"><AddFunds initialOpen={sp.get('add') === '1'} initialAmount={sp.get('amount') ?? ''} onDone={() => { reload(); refresh(); }} /></div>
-    <div className="card mt-6"><h2 className="border-b border-slate-100 p-4 font-bold">Deposit requests</h2>{data.deposits.length === 0 ? <Empty title="No deposits yet" /> : <Table head={['Date', 'Method', 'Amount', 'TID', 'Status', 'Note']}>{data.deposits.map((d: any) => <tr key={d.id}><td className="td text-slate-500">{fmtDateTime(d.created_at)}</td><td className="td capitalize">{d.method_code.replace('_', ' ')}</td><td className="td font-semibold">{pkr(d.amount)}</td><td className="td font-mono text-xs">{d.online ? (d.checkoutUrl ? <a className="btn-outline btn-sm font-sans" href={d.checkoutUrl}>Continue payment</a> : <span className="font-sans text-slate-500">Online</span>) : d.payment_reference}</td><td className="td"><Badge status={d.status} /></td><td className="td text-slate-500">{d.review_note ?? ''}</td></tr>)}</Table>}</div>
+    <AutoPayments deposits={data.deposits} reload={reload} />
+    <div className="card mt-6"><h2 className="border-b border-slate-100 p-4 font-bold">Deposit requests</h2>{data.deposits.length === 0 ? <Empty title="No deposits yet" /> : <Table head={['Date', 'Method', 'Amount', 'TID', 'Status', 'Note']}>{data.deposits.map((d: any) => <tr key={d.id}><td className="td text-slate-500">{fmtDateTime(d.created_at)}</td><td className="td capitalize">{d.method_code.replace('_', ' ')}</td><td className="td font-semibold">{pkr(d.amount)}</td><td className="td font-mono text-xs">{d.online ? (d.checkoutUrl ? <a className="btn-outline btn-sm font-sans" href={d.checkoutUrl}>Continue payment</a> : <span className="font-sans text-slate-500">Auto Payment</span>) : d.payment_reference}</td><td className="td"><Badge status={d.status} /></td><td className="td text-slate-500">{d.review_note ?? ''}</td></tr>)}</Table>}</div>
     <div className="card mt-6"><h2 className="border-b border-slate-100 p-4 font-bold">Transaction history</h2>{data.transactions.length === 0 ? <Empty title="No transactions yet" /> : <><Table head={['Date', 'Type', 'Details', 'Amount', 'Balance']}>{data.transactions.map((t: any) => <tr key={t.id}><td className="td text-slate-500">{fmtDateTime(t.created_at)}</td><td className="td capitalize">{t.kind}</td><td className="td text-slate-600">{t.note}</td><td className={`td font-semibold ${t.amount > 0 ? 'text-emerald-600' : 'text-slate-800'}`}>{t.amount > 0 ? '+' : '−'}{pkr(Math.abs(t.amount))}</td><td className="td">{pkr(t.balance_after)}</td></tr>)}</Table><div className="px-4 pb-4"><Pagination page={page} total={data.total} pageSize={10} onChange={setPage} /></div></>}</div></>;
 }
 

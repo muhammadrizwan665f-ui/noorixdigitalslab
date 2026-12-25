@@ -1,5 +1,6 @@
 import type { Env } from '../types';
 import { uid } from './crypto';
+import { pushStaff } from './push';
 
 export function notifyStmt(env: Env, userId: string, type: string, title: string, body = '', link: string | null = null) {
   return env.DB.prepare('INSERT INTO notifications(id,user_id,type,title,body,link) VALUES(?,?,?,?,?,?)').bind(uid(), userId, type, title, body, link);
@@ -56,14 +57,16 @@ export async function emailUser(env: Env, userId: string, subject: string, text:
 /**
  * Tell the team something needs a quick reaction (new deposit, order waiting for delivery).
  * Sends to Telegram when TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID are set, emails "alert_email" (or the support email),
- * and drops an in-app notification for every active staff account. Best effort: never throws.
+ * shows it on staff desktops that turned alerts on, and drops an in-app notification for every active staff account.
+ * Alerts with the same tag replace each other on the desktop. Best effort: never throws.
  */
-export async function alertStaff(env: Env, title: string, text: string, link = '/admin'): Promise<void> {
+export async function alertStaff(env: Env, title: string, text: string, link = '/admin', tag?: string): Promise<void> {
   try {
     const s = await getSettings(env);
     const url = `${env.SITE_URL}${link}`;
     const jobs: Promise<unknown>[] = [
       env.DB.prepare(`INSERT INTO notifications(id,user_id,type,title,body,link) SELECT lower(hex(randomblob(16))), id, 'admin', ?, ?, ? FROM users WHERE is_staff=1 AND status='active'`).bind(title, text, link).run(),
+      pushStaff(env, { title, body: text, link, tag }),
     ];
     const token = env.TELEGRAM_BOT_TOKEN, chat = env.TELEGRAM_CHAT_ID;
     if (token && chat) {

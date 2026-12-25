@@ -67,7 +67,7 @@ account.post('/deposits', async (c) => {
   await rateLimit(c.env, `dep:${u.id}`, 10, 3600);
   if (i.proofKey && !i.proofKey.startsWith(`proofs/${u.id}/`)) throw bad('Invalid proof file');
   const id = await createDeposit(c.env, u.id, i);
-  await background(c, alertStaff(c.env, 'New deposit to verify', `${u.name} sent PKR ${i.amount / 100} via ${i.methodCode.replace('_', ' ')} (TID ${i.reference.trim()}). Approving it quickly keeps customers shopping.`, '/admin/deposits'));
+  await background(c, alertStaff(c.env, 'New deposit to verify', `${u.name} sent PKR ${i.amount / 100} via ${i.methodCode.replace('_', ' ')} (TID ${i.reference.trim()}). Approving it quickly keeps customers shopping.`, '/admin/deposits', `deposit-${id}`));
   return c.json({ id }, 201);
 });
 
@@ -76,7 +76,9 @@ account.post('/deposits/online', async (c) => {
   const u = c.get('user')!;
   const i = await body(c, z.object({ methodCode: z.string().max(30), amount: z.number().int().positive().max(100_000_000) }));
   await rateLimit(c.env, `depo:${u.id}`, 20, 3600);
-  return c.json(await startPayment(c.env, u, i.methodCode, i.amount), 201);
+  const r = await startPayment(c.env, u, i.methodCode, i.amount);
+  if (r.created) await background(c, alertStaff(c.env, 'New Auto Payment request', `${u.name} is adding PKR ${i.amount / 100} by ${i.methodCode}. It is approved by itself when the money arrives.`, '/admin/deposits', `deposit-${r.id}`));
+  return c.json({ id: r.id, checkoutUrl: r.checkoutUrl }, 201);
 });
 
 // ── orders
@@ -95,7 +97,8 @@ account.post('/orders', async (c) => {
   }
   if (!r.replay) {
     const waiting = await c.env.DB.prepare("SELECT COUNT(*) n FROM order_items WHERE order_id=? AND status='processing' AND delivery_type='manual'").bind(r.orderId).first<any>();
-    if (waiting?.n) await background(c, alertStaff(c.env, 'New order to deliver', `${u.name} placed order ${r.orderNo} with ${waiting.n} item(s) waiting for manual delivery.`, `/admin/orders/${r.orderNo}`));
+    const total = (await c.env.DB.prepare('SELECT total FROM orders WHERE id=?').bind(r.orderId).first<any>())?.total ?? 0;
+    await background(c, alertStaff(c.env, waiting?.n ? 'New order to deliver' : 'New order', `${u.name} placed order ${r.orderNo} for PKR ${total / 100}${waiting?.n ? `, with ${waiting.n} item(s) waiting for manual delivery.` : '. It is delivered automatically.'}`, `/admin/orders/${r.orderNo}`, `order-${r.orderId}`));
   }
   return c.json({ orderId: r.orderId, orderNo: r.orderNo, replay: r.replay }, r.replay ? 200 : 201);
 });

@@ -39,7 +39,7 @@ function PaySyncCard() {
   const { data, reload } = useApi<any>('/admin/paysync'); const { busy, run } = useAction();
   if (!data) return null;
   const set = (mode: string) => run(async () => { await put('/admin/paysync', { mode }); reload(); }, mode === 'off' ? 'PaySync is off' : 'PaySync connected');
-  return <div className="card mb-4 space-y-3 p-5"><div className="flex items-center justify-between gap-3"><h2 className="font-bold">PaySync online checkout</h2>
+  return <div className="card mb-4 space-y-3 p-5"><div className="flex items-center justify-between gap-3"><h2 className="font-bold">Auto Payment (PaySync)</h2>
       <Badge status={!data.ready ? 'awaiting_credentials' : data.mode === 'off' ? 'pending' : 'completed'} label={!data.ready ? 'Not set up' : `${data.environment === 'live' ? 'Live key' : 'Test key'} · ${data.mode === 'off' ? 'Off' : data.mode === 'staff' ? 'Only staff' : 'All customers'}`} /></div>
     <p className="text-sm text-slate-600">Customers pay on a PaySync page and their wallet is topped up when you, or your automatic rule in PaySync, confirm the payment.{data.mode !== 'off' && <> Accounts found: <b className="capitalize">{data.methods.join(', ')}</b>.</>}</p>
     {!data.ready && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Add these as secrets on this site’s Worker in Cloudflare: <b>{data.missing.join(', ')}</b></p>}

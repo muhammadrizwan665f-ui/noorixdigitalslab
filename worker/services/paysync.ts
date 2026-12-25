@@ -62,7 +62,7 @@ export async function checkConnection(env: Env): Promise<{ methods: string[] }> 
 
 export const checkoutUrl = (env: Env, reference: string) => `${paysyncConfig(env).url}/pay/${encodeURIComponent(reference)}`;
 
-export async function startPayment(env: Env, user: AuthUser, methodCode: string, amount: number): Promise<{ id: string; checkoutUrl: string }> {
+export async function startPayment(env: Env, user: AuthUser, methodCode: string, amount: number): Promise<{ id: string; checkoutUrl: string; created: boolean }> {
   const s = await getSettings(env);
   if (!onlineMethods(env, s, user).has(methodCode)) throw bad('Online payment is not available for this method');
   const m = await env.DB.prepare('SELECT * FROM payment_methods WHERE code=?').bind(methodCode).first<any>();
@@ -74,7 +74,7 @@ export async function startPayment(env: Env, user: AuthUser, methodCode: string,
   const open = await env.DB.prepare(
     `SELECT id,payment_reference FROM deposits WHERE user_id=? AND method_code=? AND amount=? AND status='pending' AND sender_name=? AND payment_reference IS NOT NULL
        AND created_at > strftime('%Y-%m-%dT%H:%M:%fZ','now','-${PENDING_MINUTES - 5} minutes') ORDER BY created_at DESC LIMIT 1`).bind(user.id, methodCode, amount, PAYSYNC).first<any>();
-  if (open) return { id: open.id, checkoutUrl: checkoutUrl(env, open.payment_reference) };
+  if (open) return { id: open.id, checkoutUrl: checkoutUrl(env, open.payment_reference), created: false };
 
   const id = uid();
   await env.DB.prepare('INSERT INTO deposits(id,user_id,method_code,amount,sender_name) VALUES(?,?,?,?,?)').bind(id, user.id, methodCode, amount, PAYSYNC).run();
@@ -86,7 +86,7 @@ export async function startPayment(env: Env, user: AuthUser, methodCode: string,
     if (!/^pay_[\w-]+$/.test(String(p.payment_id))) throw new PaysyncError('PaySync sent an unexpected answer.', 'bad_answer');
     // Saved now, not on the first webhook, so the customer sees this deposit (and can continue it) straight away.
     await env.DB.prepare('UPDATE deposits SET payment_reference=? WHERE id=?').bind(p.payment_id, id).run();
-    return { id, checkoutUrl: checkoutUrl(env, p.payment_id) };
+    return { id, checkoutUrl: checkoutUrl(env, p.payment_id), created: true };
   } catch (e) {
     await env.DB.prepare(`UPDATE deposits SET status='rejected', review_note='The payment page could not be opened', reviewed_at=${NOW} WHERE id=? AND status='pending'`).bind(id).run();
     if (!(e instanceof PaysyncError)) throw e;
@@ -155,13 +155,14 @@ export async function handleWebhook(env: Env, e: any): Promise<{ credited: boole
       const now = await env.DB.prepare('SELECT status FROM deposits WHERE id=?').bind(d.id).first<any>();
       if (now?.status !== 'approved') throw conflict('The deposit changed while it was being credited. Send the event again.');
     }
+    await alertStaff(env, 'Auto Payment received', `${who} was added to the wallet.`, '/admin/deposits', `deposit-${d.id}`);
     return done(true);
   }
 
   if (type === 'payment.review_required') {
     if (first && d.status !== 'approved') {
       await env.DB.prepare("UPDATE deposits SET review_note='We are checking this payment' WHERE id=? AND status='pending'").bind(d.id).run();
-      await alertStaff(env, 'PaySync payment needs your check', `${who}: open PaySync > Manual review to approve or reject it.`, '/admin/deposits');
+      await alertStaff(env, 'PaySync payment needs your check', `${who}: open PaySync > Reconciliation to approve or reject it.`, '/admin/deposits', `deposit-${d.id}`);
     }
   } else if (CLOSED[type]) {
     const r = await env.DB.prepare(`UPDATE deposits SET status='rejected', review_note=?, reviewed_at=${NOW} WHERE id=? AND status='pending'`).bind(CLOSED[type], d.id).run();

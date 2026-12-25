@@ -10,11 +10,34 @@ import { dispatchProvider } from '../services/providers';
 import { audit, auditStmt, notifyStmt } from '../lib/notify';
 import { encryptSecret, sha256Hex, uid, decryptSecret } from '../lib/crypto';
 import { NOW } from '../services/sql';
+import { isPushService, publicKey, pushStaff, subscribe } from '../lib/push';
+import { rateLimit } from '../lib/ratelimit';
 
 export const ops = new Hono<HonoEnv>();
 ops.use('*', requireStaff);
 const pg = (c: any) => parse(z.object({ page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(20), q: z.string().trim().max(80).optional(), status: z.string().max(30).optional() }), c.req.query());
 const like = (q: string) => `%${q.replace(/[%_]/g, '')}%`;
+
+// ── desktop alerts (each staff member, for their own browser)
+const Endpoint = z.string().max(1000).refine(isPushService, 'This browser uses a notification service that is not supported');
+ops.get('/desktop', async (c) => c.json({ publicKey: await publicKey(c.env) }));
+ops.post('/desktop/subscribe', async (c) => {
+  const i = await body(c, z.object({ endpoint: Endpoint, p256dh: z.string().regex(/^[\w-]{87}$/), auth: z.string().regex(/^[\w-]{22}$/) }));
+  await subscribe(c.env, c.get('user')!.id, { ...i, device: (c.req.header('user-agent') ?? '').slice(0, 200) });
+  return c.json({ ok: true });
+});
+ops.post('/desktop/unsubscribe', async (c) => {
+  const i = await body(c, z.object({ endpoint: Endpoint }));
+  await c.env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint=? AND user_id=?').bind(i.endpoint, c.get('user')!.id).run();
+  return c.json({ ok: true });
+});
+ops.post('/desktop/test', async (c) => {
+  const i = await body(c, z.object({ endpoint: Endpoint }));
+  await rateLimit(c.env, `desk:${c.get('user')!.id}`, 20, 600);
+  const mine = await c.env.DB.prepare('SELECT 1 x FROM push_subscriptions WHERE endpoint=? AND user_id=?').bind(i.endpoint, c.get('user')!.id).first();
+  if (!mine || !(await pushStaff(c.env, { title: 'Desktop alerts are working', body: 'You will see new payments and orders here.', link: '/admin', tag: 'test' }, i.endpoint))) throw bad('The test alert could not be sent. Turn alerts off and on again.');
+  return c.json({ ok: true });
+});
 
 // ── dashboard
 ops.get('/dashboard', requirePerm('dashboard.view'), async (c) => {
