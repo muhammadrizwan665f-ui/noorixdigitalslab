@@ -67,6 +67,7 @@ export function Products({ fixedCategory }: { fixedCategory?: string }) {
             <><div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3">{data.items.map((p: any) => <ProductCard key={p.id} p={p} />)}</div><Pagination page={page} total={data.total} pageSize={12} onChange={(p) => set('page', String(p))} /></>)}
         </div>
       </div>
+      {fixedCategory && cat && CATEGORY_COPY[cat.slug]?.faq && <section className="mt-10 max-w-3xl"><h2 className="text-lg font-bold">Frequently asked questions</h2><div className="mt-3 space-y-3">{CATEGORY_COPY[cat.slug].faq!.map(([q, a]) => <details key={q} className="card p-4"><summary className="cursor-pointer font-semibold text-navy-900">{q}</summary><p className="mt-2 text-sm leading-relaxed text-slate-600">{a}</p></details>)}</div></section>}
       {category && <Suspense fallback={null}><Guides category={category} className="mt-10" /></Suspense>}
     </div>
   );

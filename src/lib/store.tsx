@@ -4,6 +4,13 @@ import { brandFrom, type Brand } from './brand';
 import { loadPixel } from './track';
 import { setDisplayCurrency } from './format';
 
+/**
+ * Data the Worker already put in the page (see worker/seo/index.ts), so the first screen shows content instead of a spinner.
+ * Only used right after the page loads; later visits to the same screen fetch fresh data.
+ */
+const PRE = (typeof window === 'undefined' ? {} : (window as unknown as { __PRE?: Record<string, unknown> }).__PRE) ?? {};
+const preloaded = <T,>(path: string | null): T | null => (path && performance.now() < 15_000 && path in PRE ? (PRE[path] as T) : null);
+
 export interface Me { user: { id: string; email: string; name: string; phone: string | null; isStaff: boolean; emailVerified: boolean } | null; balance: number; unread: number; perms: string[]; isSuper: boolean }
 export interface CartLine { planId: string; productId: string; productName: string; planName: string; price: number; brandColor: string; inputFields: any[]; input: Record<string, string> }
 type Settings = Record<string, string>;
@@ -23,7 +30,7 @@ export const useApp = () => useContext(C);
 const readCart = (): CartLine[] => { try { return JSON.parse(localStorage.getItem('nx_cart') || '[]'); } catch { return []; } };
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [me, setMe] = useState<Me>(empty); const [ready, setReady] = useState(false); const [settings, setSettings] = useState<Settings>({});
+  const [me, setMe] = useState<Me>(empty); const [ready, setReady] = useState(false); const [settings, setSettings] = useState<Settings>(() => preloaded<Settings>('/public/settings') ?? {});
   const [cart, setCart] = useState<CartLine[]>(readCart); const [toasts, setToasts] = useState<{ id: number; msg: string; kind: string }[]>([]);
   const [pref, setPref] = useState<'PKR' | 'USDT'>(() => { try { const saved = localStorage.getItem('nx_currency'); if (saved === 'USDT' || saved === 'PKR') return saved; } catch { /* private mode */ }
     const geo = (window as unknown as { __GEO?: string }).__GEO; return geo && geo !== 'PK' ? 'USDT' : 'PKR'; });   // first visit: dollars for visitors outside Pakistan
@@ -53,9 +60,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
 /** Fetch hook with loading/error + reload. */
 export function useApi<T = any>(path: string | null, deps: unknown[] = []) {
-  const [data, setData] = useState<T | null>(null); const [error, setError] = useState<string>(''); const [loading, setLoading] = useState(!!path); const [n, setN] = useState(0);
+  const [data, setData] = useState<T | null>(() => preloaded<T>(path)); const [error, setError] = useState<string>(''); const [loading, setLoading] = useState(!!path && !data); const [n, setN] = useState(0);
   useEffect(() => {
-    if (!path) return; let live = true; setLoading(true);
+    if (!path) return; const pre = n === 0 ? preloaded<T>(path) : null;
+    if (pre) { setData(pre); setError(''); setLoading(false); return; }
+    let live = true; setLoading(true);
     get<T>(path).then((d) => { if (live) { setData(d); setError(''); } }).catch((e: ApiError) => { if (live) setError(e.message); }).finally(() => live && setLoading(false));
     return () => { live = false; };
   }, [path, n, ...deps]);

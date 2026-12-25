@@ -138,3 +138,25 @@ test('Download QR: the image is sent as a file with a safe name, and still opens
   const d = await get('/files/img/qr1.png?download=' + encodeURIComponent('bmart-Easypaisa"\r\nX: 1-qr')); assert.equal(d.status, 200); assert.equal(d.headers.get('content-disposition'), 'attachment; filename="bmart-easypaisa-x-1-qr.png"');
   assert.equal((await get('/files/img/qr1.png')).headers.get('content-disposition'), null); assert.equal((await get('/files/img/none.png?download=a')).status, 404);
 });
+
+test('first screen data is embedded, matches the API, carries no private data and cannot close the script tag', async () => {
+  const { env, get, slug } = await setup(); await env.DB.prepare("UPDATE products SET description='x </script><b>y' WHERE slug=?").bind(slug).run();
+  const pre = (h: string) => JSON.parse(/<script>window\.__PRE=(.*?)<\/script>/s.exec(h)![1]);
+  const h = await (await get(`/products/${slug}`)).text(); const p = pre(h);
+  assert.deepEqual(p[`/public/products/${slug}`], await (await get(`/api/public/products/${slug}`)).json()); assert.deepEqual(p['/public/settings'], await (await get('/api/public/settings')).json());
+  assert.ok(pre(await (await get('/')).text())['/public/home']);
+  const cat = pre(await (await get('/category/ai-tools')).text()); assert.equal(cat['/public/products?sort=popular&page=1&pageSize=12&category=ai-tools'].total, (await (await get('/api/public/products?category=ai-tools')).json() as any).total);
+  for (const u of ['/login', '/dashboard', '/nope']) assert.doesNotMatch(await (await get(u)).text(), /__PRE=/);
+});
+test('category page: ItemList of real products and visible FAQ text', async () => {
+  const { get, slug } = await setup(); const h = await (await get('/category/ai-tools')).text(); const l = ld(h).find((x) => x['@type'] === 'ItemList');
+  assert.equal(l.itemListElement[0].url, `https://bmart.store/products/${slug}`); assert.match(h, /shared and a private AI plan/);
+});
+test('IndexNow: submits everything once, then only changes; a refusal is retried', async () => {
+  const { submitChangedPages, INDEXNOW_KEY } = await import('../worker/services/indexnow'); const { env, slug } = await setup(); const sent: any[] = []; let status = 500;
+  assert.equal(readFileSync(new URL(`../public/${INDEXNOW_KEY}.txt`, import.meta.url), 'utf8'), INDEXNOW_KEY);
+  const send = (async (_u: any, i: any) => { sent.push(JSON.parse(i.body)); return new Response(null, { status }); }) as typeof fetch;
+  assert.equal(await submitChangedPages(env, send), 0); status = 202; const n = await submitChangedPages(env, send); assert.ok(n > 60); assert.equal(sent[1].host, 'bmart.store'); assert.equal(await submitChangedPages(env, send), 0); assert.equal(sent.length, 2);
+  await env.DB.prepare("UPDATE products SET updated_at='2030-01-01T00:00:00.000Z' WHERE slug=?").bind(slug).run(); assert.equal(await submitChangedPages(env, send), 1); assert.deepEqual(sent[2].urlList, [`https://bmart.store/products/${slug}`]);
+  assert.equal(await submitChangedPages({ ...env, SITE_URL: 'http://localhost:8788' }, send), 0);
+});

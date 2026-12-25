@@ -90,8 +90,8 @@ export async function resolvePage(env: Env, rawPath: string, query: URLSearchPar
     const intro = cat.description?.trim() || copy?.intro || GENERIC_CATEGORY_INTRO(cat.name);
     const trail: [string, string][] = [['Home', '/'], ['All Products', '/products'], [cat.name, `/category/${slug}`]];
     return { ...base, canonical: `${site}/category/${slug}`, robots: items.length ? ([...query.keys()].length ? 'noindex,follow' : 'index,follow') : 'noindex,follow', title: `${cat.name} — Buy Online, Worldwide Delivery | ${brand}`,
-      description: clip(`${intro} Prices in USD on ${brand}.`, 158), ld: [crumbs(site, trail)],
-      body: `${crumbHtml(trail)}<h1>${esc(cat.name)}</h1><p>${esc(intro)}</p>${copy ? `<h2>Before you buy</h2><ul>${copy.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}<h2>${esc(cat.name)} products</h2>${productList(items, price)}${guides('Guides', guidesFor(POSTS, { category: slug }, 4))}` };
+      description: clip(`${intro} Prices in USD on ${brand}.`, 158), ld: [crumbs(site, trail), ...(items.length ? [{ '@context': 'https://schema.org', '@type': 'ItemList', name: cat.name, numberOfItems: items.length, itemListElement: items.map((p: any, i: number) => ({ '@type': 'ListItem', position: i + 1, name: p.name, url: `${site}/products/${p.slug}` })) }] : [])],
+      body: `${crumbHtml(trail)}<h1>${esc(cat.name)}</h1><p>${esc(intro)}</p>${copy ? `<h2>Before you buy</h2><ul>${copy.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}<h2>${esc(cat.name)} products</h2>${productList(items, price)}${faqHtml((copy?.faq ?? []).map(([question, answer]) => ({ question, answer })))}${guides('Guides', guidesFor(POSTS, { category: slug }, 4))}` };
   }
 
   if ((m = path.match(/^\/products\/([^/]+)$/))) {

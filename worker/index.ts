@@ -1,3 +1,4 @@
+import { submitChangedPages } from './services/indexnow';
 import { Hono } from 'hono';
 import type { HonoEnv, Env } from './types';
 import { AppError } from './lib/http';
@@ -100,10 +101,11 @@ export function createApp() {
 const app = createApp();
 export default {
   fetch: app.fetch,
-  async scheduled(_e: ScheduledController, env: Env, ctx: ExecutionContext) {
+  async scheduled(e: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil((async () => {
       await runProviderRetries(env);
       await sendRenewalReminders(env).catch((e) => console.error('renewal reminders failed', e));
+      if (new Date(e.scheduledTime).getUTCMinutes() < 10) await submitChangedPages(env).catch((x) => console.error('indexnow failed', x));
       await env.DB.batch([
         env.DB.prepare("DELETE FROM sessions WHERE expires_at < strftime('%Y-%m-%dT%H:%M:%fZ','now')"),
         env.DB.prepare('DELETE FROM rate_limits WHERE window_start < ?').bind(Math.floor(Date.now() / 1000) - 86400),
