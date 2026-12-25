@@ -65,7 +65,7 @@ export function Header() {
                 {me.user.isStaff && <Link to="/admin" className="btn btn-sm !rounded-full border border-white/20 text-white hover:bg-white/10">Admin</Link>}
                 <button className="rounded-full p-2 hover:bg-white/10" aria-label="Log out" onClick={out}><Icon name="logout" className="h-4 w-4" /></button>
               </div>
-            ) : <Link to="/login" className="btn-primary btn-sm ml-1 hidden !rounded-full !px-4 !py-2 sm:inline-flex"><Icon name="user" className="h-4 w-4" />Login / Register</Link>}
+            ) : <Link to="/login" className="btn-primary btn-sm ml-1 hidden !rounded-full !px-4 !py-2 sm:inline-flex"><Icon name="user" className="h-4 w-4" /><span className="whitespace-nowrap">Login<span className="lg:hidden xl:inline"> / Register</span></span></Link>}
             <button className="rounded-full p-2 hover:bg-white/10 lg:hidden" aria-label="Menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name={open ? 'x' : 'menu'} /></button>
           </div>
         </div>
