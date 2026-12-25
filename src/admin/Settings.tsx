@@ -35,10 +35,25 @@ function PaymentCard({ m, reload }: { m: any; reload: () => void }) {
   </form>;
 }
 
+function PaySyncCard() {
+  const { data, reload } = useApi<any>('/admin/paysync'); const { busy, run } = useAction();
+  if (!data) return null;
+  const set = (mode: string) => run(async () => { await put('/admin/paysync', { mode }); reload(); }, mode === 'off' ? 'PaySync is off' : 'PaySync connected');
+  return <div className="card mb-4 space-y-3 p-5"><div className="flex items-center justify-between gap-3"><h2 className="font-bold">PaySync online checkout</h2>
+      <Badge status={!data.ready ? 'awaiting_credentials' : data.mode === 'off' ? 'pending' : 'completed'} label={!data.ready ? 'Not set up' : `${data.environment === 'live' ? 'Live key' : 'Test key'} · ${data.mode === 'off' ? 'Off' : data.mode === 'staff' ? 'Only staff' : 'All customers'}`} /></div>
+    <p className="text-sm text-slate-600">Customers pay on a PaySync page and their wallet is topped up when you, or your automatic rule in PaySync, confirm the payment.{data.mode !== 'off' && <> Accounts found: <b className="capitalize">{data.methods.join(', ')}</b>.</>}</p>
+    {!data.ready && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Add these as secrets on this site’s Worker in Cloudflare: <b>{data.missing.join(', ')}</b></p>}
+    <p className="break-all text-xs text-slate-500">Webhook address for PaySync: <code className="rounded bg-slate-100 px-1">{data.webhookUrl}</code></p>
+    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Who can pay with PaySync">{[['off', 'Off'], ['staff', 'Only staff (testing)'], ['everyone', 'All customers']].map(([k, l]) =>
+      <button key={k} type="button" disabled={busy || (!data.ready && k !== 'off')} aria-pressed={data.mode === k} onClick={() => set(k)} className={`${data.mode === k ? 'btn-primary' : 'btn-outline'} btn-sm disabled:opacity-50`}>{l}</button>)}</div>
+    <p className="text-xs text-slate-500">After you add or remove a receiving account in PaySync, press your choice again to refresh the list.</p></div>;
+}
+
 export function Payments() {
   const { data, loading, error, reload } = useApi<any[]>('/admin/payment-methods'); const { busy, run } = useAction(); const [name, setName] = useState('');
   if (loading) return <Loading />; if (error || !data) return <ErrorBox message={error} />;
   return <Page title="Payment methods"><p className="-mt-2 mb-4 text-sm text-slate-600">Manual methods: customers pay to the account below, submit the transaction ID, and an admin approves it in <b>Deposits</b>. A method is only shown to customers when it is enabled and has account details. Upload each method’s logo and QR code here; press <b>Save</b> on a card to apply.</p>
+    <PaySyncCard />
     <form className="card mb-4 flex flex-wrap items-end gap-3 p-4" onSubmit={(e) => { e.preventDefault(); run(async () => { await post('/admin/payment-methods', { name }); setName(''); reload(); }, 'Method added — fill in its details and enable it'); }}>
       <div className="min-w-[200px] flex-1"><Field label="Add another method (e.g. NayaPay, SadaPay, Binance)" required minLength={2} maxLength={40} value={name} onChange={(e) => setName(e.target.value)} /></div><Button loading={busy} className="btn-dark btn-sm">Add method</Button>
       {!data.some((m) => /usdt/i.test(m.code + m.name)) && <button type="button" className="btn-outline btn-sm" onClick={() => run(async () => { await post('/admin/payment-methods', { name: 'USDT (TRC20)', brandColor: '#26A17B', instructions: 'Send only USDT on the TRC20 (TRON) network to the address shown.\nSend the exact amount; network fees are paid by you.\nEnter the transaction hash (TXID) below.' }); reload(); }, 'USDT method added — enter your wallet address, upload its QR and enable it')}>+ Add USDT (TRC20)</button>}</form>

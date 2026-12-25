@@ -24,6 +24,7 @@ export function balanceDeltaStmt(env: Env, userId: string, delta: number) {
 export async function createDeposit(env: Env, userId: string, i: { methodCode: string; amount: number; reference: string; senderName?: string; senderAccount?: string; proofKey?: string | null }) {
   const m = await env.DB.prepare('SELECT * FROM payment_methods WHERE code=?').bind(i.methodCode).first<any>();
   if (!m || !m.enabled || m.type !== 'manual') throw bad('That payment method is not available');
+  if (/^pay_/i.test(i.reference.trim())) throw bad('Enter the transaction ID from your payment app');   // reserved for PaySync deposits
   if (i.amount < m.min_amount || i.amount > m.max_amount) throw bad(`Amount must be between PKR ${m.min_amount / 100} and PKR ${m.max_amount / 100}`);
   const id = uid();
   try {
@@ -39,7 +40,8 @@ export async function createDeposit(env: Env, userId: string, i: { methodCode: s
   return id;
 }
 
-export async function approveDeposit(env: Env, depositId: string, adminId: string, ip: string | null, note?: string, skipReferral = false) {
+/** adminId is null when PaySync confirmed the payment instead of a person. */
+export async function approveDeposit(env: Env, depositId: string, adminId: string | null, ip: string | null, note?: string, skipReferral = false) {
   const d = await env.DB.prepare('SELECT * FROM deposits WHERE id=?').bind(depositId).first<any>();
   if (!d) throw notFound('Deposit not found');
   if (d.status !== 'pending') throw conflict(`Deposit is already ${d.status}`, 'already_reviewed');
@@ -58,11 +60,12 @@ export async function approveDeposit(env: Env, depositId: string, adminId: strin
   try {
     await env.DB.batch([
       env.DB.prepare(`UPDATE deposits SET status='approved', reviewed_by=?, review_note=?, reviewed_at=${NOW} WHERE id=? AND status='pending'`).bind(adminId, note ?? null, depositId),
-      // balance_after = old balance + amount; the unique (reference_type, reference_id, kind) makes a 2nd approval abort the whole batch
+      // balance_after = old balance + amount; the unique (reference_type, reference_id, kind) makes a 2nd approval abort the whole batch.
+      // The amount is read only while the deposit is approved: if someone rejected it a moment earlier it is NULL, which also aborts the batch.
       env.DB.prepare(
         `INSERT INTO wallet_transactions(id,user_id,kind,amount,balance_after,reference_type,reference_id,note,created_by)
-         SELECT ?, d.user_id, 'deposit', d.amount, w.balance + d.amount, 'deposit', d.id, ?, ? FROM deposits d JOIN wallet_accounts w ON w.user_id=d.user_id
-         WHERE d.id=? AND d.status='approved' AND d.reviewed_by=?`).bind(uid(), `Deposit via ${d.method_code}`, adminId, depositId, adminId),
+         SELECT ?, d.user_id, 'deposit', CASE WHEN d.status='approved' THEN d.amount END, w.balance + d.amount, 'deposit', d.id, ?, ? FROM deposits d JOIN wallet_accounts w ON w.user_id=d.user_id
+         WHERE d.id=?`).bind(uid(), `Deposit via ${d.method_code}`, adminId, depositId),
       env.DB.prepare(`UPDATE wallet_accounts SET balance = balance + (SELECT amount FROM deposits WHERE id=?), updated_at=${NOW} WHERE user_id=?`).bind(depositId, d.user_id),
       ...extra,
       notifyStmt(env, d.user_id, 'deposit', 'Deposit approved', `PKR ${d.amount / 100} was added to your wallet${bonus > 0 ? ` plus a PKR ${bonus / 100} bonus` : ''}${ref?.newUser ? ` and a PKR ${ref.newUser / 100} welcome reward` : ''}.`, '/dashboard/wallet'),

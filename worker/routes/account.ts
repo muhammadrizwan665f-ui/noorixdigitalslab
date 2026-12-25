@@ -7,6 +7,7 @@ import { rateLimit } from '../lib/ratelimit';
 import { PROOF_TYPES, IMAGES, serveObject, storeUpload } from '../lib/files';
 import { placeOrder } from '../services/checkout';
 import { createDeposit } from '../services/wallet';
+import { checkoutUrl, PAYSYNC, startPayment } from '../services/paysync';
 import { dispatchProvider } from '../services/providers';
 import { loadDeliveries, requestRefund } from '../services/delivery';
 import { randomCode, uid } from '../lib/crypto';
@@ -38,9 +39,12 @@ account.get('/wallet', async (c) => {
     c.env.DB.prepare('SELECT balance FROM wallet_accounts WHERE user_id=?').bind(u.id).first<any>(),
     c.env.DB.prepare('SELECT id,kind,amount,balance_after,note,created_at FROM wallet_transactions WHERE user_id=? ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?').bind(u.id, p.pageSize, (p.page - 1) * p.pageSize).all(),
     c.env.DB.prepare('SELECT COUNT(*) n FROM wallet_transactions WHERE user_id=?').bind(u.id).first<any>(),
-    c.env.DB.prepare('SELECT id,method_code,amount,payment_reference,status,review_note,created_at FROM deposits WHERE user_id=? ORDER BY created_at DESC LIMIT 20').bind(u.id).all(),
+    c.env.DB.prepare('SELECT id,method_code,amount,payment_reference,sender_name,status,review_note,created_at FROM deposits WHERE user_id=? ORDER BY created_at DESC LIMIT 20').bind(u.id).all<any>(),
   ]);
-  return c.json({ balance: bal?.balance ?? 0, transactions: tx.results, total: n.n, deposits: deps.results });
+  return c.json({ balance: bal?.balance ?? 0, transactions: tx.results, total: n.n, deposits: deps.results.map(({ sender_name, ...d }) => {
+    const online = sender_name === PAYSYNC;
+    return { ...d, online, checkoutUrl: online && d.status === 'pending' && d.payment_reference ? checkoutUrl(c.env, d.payment_reference) : null };
+  }) });
 });
 
 account.post('/uploads/proof', async (c) => {
@@ -65,6 +69,14 @@ account.post('/deposits', async (c) => {
   const id = await createDeposit(c.env, u.id, i);
   await background(c, alertStaff(c.env, 'New deposit to verify', `${u.name} sent PKR ${i.amount / 100} via ${i.methodCode.replace('_', ' ')} (TID ${i.reference.trim()}). Approving it quickly keeps customers shopping.`, '/admin/deposits'));
   return c.json({ id }, 201);
+});
+
+/** Opens a PaySync checkout for this top-up. The wallet is credited later, by the signed webhook only. */
+account.post('/deposits/online', async (c) => {
+  const u = c.get('user')!;
+  const i = await body(c, z.object({ methodCode: z.string().max(30), amount: z.number().int().positive().max(100_000_000) }));
+  await rateLimit(c.env, `depo:${u.id}`, 20, 3600);
+  return c.json(await startPayment(c.env, u, i.methodCode, i.amount), 201);
 });
 
 // ── orders

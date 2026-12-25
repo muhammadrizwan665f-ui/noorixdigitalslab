@@ -13,6 +13,7 @@ import { serveObject } from './lib/files';
 import { runProviderRetries } from './services/providers';
 import { getSettings } from './lib/notify';
 import { sendRenewalReminders } from './services/renewals';
+import { handleWebhook, paysyncConfig, verifySignature } from './services/paysync';
 
 export function createApp() {
   const app = new Hono<HonoEnv>();
@@ -59,6 +60,17 @@ export function createApp() {
   app.route('/api/files', files);
   app.route('/api/admin', ops);
   app.route('/api/admin', manage);
+
+  // PaySync webhook: no session or CSRF token, the HMAC signature over the raw body is the proof.
+  app.post('/api/payments/callback/paysync', async (c) => {
+    const { secrets } = paysyncConfig(c.env);
+    if (!secrets.length) return c.json({ error: { code: 'not_configured', message: 'PaySync is not set up' } }, 503);
+    const raw = await c.req.text();
+    let valid = false;
+    if (raw.length <= 32_768) for (const s of secrets) valid = (await verifySignature(raw, c.req.header('paysync-signature'), s)) || valid;
+    if (!valid) return c.json({ error: { code: 'bad_signature', message: 'Invalid signature' } }, 401);
+    return c.json(await handleWebhook(c.env, JSON.parse(raw)));
+  });
 
   // PayFast: callback endpoint stays closed until merchant credentials + documented signature scheme are configured.
   app.all('/api/payments/callback/:provider', async (c) => {

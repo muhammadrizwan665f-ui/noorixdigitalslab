@@ -6,6 +6,7 @@ import { getSettings } from '../lib/notify';
 import { rateLimit } from '../lib/ratelimit';
 import { quote } from '../services/checkout';
 import { requireAuth } from '../lib/auth';
+import { onlineMethods, onlineMin } from '../services/paysync';
 
 export const pub = new Hono<HonoEnv>();
 
@@ -154,7 +155,10 @@ pub.post('/quote', requireAuth, async (c) => {
 });
 
 /** Payment methods customers may use (public details only). */
-pub.get('/payment-methods', async (c) =>
-  c.json((await c.env.DB.prepare("SELECT code,name,type,account_title,account_number,instructions,min_amount,max_amount,logo_key,qr_key,bank_name,iban,brand_color FROM payment_methods WHERE enabled=1 ORDER BY sort_order, name").all<any>()).results
+pub.get('/payment-methods', async (c) => {
+  const s = await getSettings(c.env); const u = c.get('user'); const online = onlineMethods(c.env, s, u);
+  return c.json((await c.env.DB.prepare("SELECT code,name,type,account_title,account_number,instructions,min_amount,max_amount,logo_key,qr_key,bank_name,iban,brand_color FROM payment_methods WHERE enabled=1 ORDER BY sort_order, name").all<any>()).results
     .map((m) => ({ code: m.code, name: m.name, type: m.type, accountTitle: m.account_title, accountNumber: m.account_number, instructions: m.instructions, minAmount: m.min_amount, maxAmount: m.max_amount,
-      logoUrl: m.logo_key ? `/files/${m.logo_key}` : null, qrUrl: m.qr_key ? `/files/${m.qr_key}` : null, bankName: m.bank_name, iban: m.iban, color: m.brand_color }))));
+      logoUrl: m.logo_key ? `/files/${m.logo_key}` : null, qrUrl: m.qr_key ? `/files/${m.qr_key}` : null, bankName: m.bank_name, iban: m.iban, color: m.brand_color,
+      online: online.has(m.code), onlineMin: onlineMin(s, u, m.min_amount) })));
+});

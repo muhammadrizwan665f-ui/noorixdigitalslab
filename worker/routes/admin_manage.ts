@@ -1,3 +1,4 @@
+import { checkConnection, paysyncConfig } from '../services/paysync';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { HonoEnv } from '../types';
@@ -126,6 +127,26 @@ manage.put('/payment-methods/:code', requirePerm('payments.settings'), async (c)
     auditStmt(c.env, me(c), 'payment_method.update', 'payment_method', code, { enabled: i.enabled }, c.get('ip'))]);
   return c.json({ ok: true });
 });
+// ── PaySync (online checkout). Address and keys are Cloudflare secrets; only who sees it is stored here.
+manage.get('/paysync', requirePerm('payments.settings'), async (c) => {
+  const s = await getSettings(c.env); const cfg = paysyncConfig(c.env);
+  return c.json({ ready: cfg.ready, missing: cfg.missing, environment: cfg.environment, url: cfg.url, mode: s.paysync_mode ?? 'off', methods: (s.paysync_methods ?? '').split(',').filter(Boolean), webhookUrl: `${c.env.SITE_URL}/api/payments/callback/paysync` });
+});
+manage.put('/paysync', requirePerm('payments.settings'), async (c) => {
+  const i = await body(c, z.object({ mode: z.enum(['off', 'staff', 'everyone']) }));
+  const cfg = paysyncConfig(c.env); const save: Record<string, string> = { paysync_mode: i.mode };
+  if (i.mode !== 'off') {
+    if (!cfg.ready) throw bad(`Add these secrets in Cloudflare first: ${cfg.missing.join(', ')}`);
+    if (i.mode === 'everyone' && cfg.environment !== 'live') throw bad('Customers can only use a live key (ps_live_...). With a test key, choose “Only staff”.');
+    const { methods } = await checkConnection(c.env);
+    if (!methods.length) throw bad('PaySync answered, but this website has no JazzCash or Easypaisa receiving account there yet. Add one in PaySync and connect it to this website.');
+    save.paysync_methods = methods.join(',');
+  }
+  await c.env.DB.batch([...Object.entries(save).map(([k, v]) => c.env.DB.prepare(`INSERT INTO site_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=${NOW}`).bind(k, v)),
+    auditStmt(c.env, me(c), 'paysync.update', 'settings', null, save, c.get('ip'))]);
+  return c.json({ ok: true });
+});
+
 /** Add another manual method (e.g. NayaPay, SadaPay, Binance) without touching code. Starts disabled. */
 manage.post('/payment-methods', requirePerm('payments.settings'), async (c) => {
   const i = await body(c, z.object({ name: z.string().trim().min(2).max(40), brandColor: COLOR.default('#087BFF'), instructions: z.string().max(600).optional() }));

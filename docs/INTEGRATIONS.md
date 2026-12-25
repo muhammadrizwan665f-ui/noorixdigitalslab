@@ -3,6 +3,7 @@
 | Integration | Status | What you must provide |
 |---|---|---|
 | Bank / Easypaisa / JazzCash (manual) | **Working** | Real account title + number (Admin → Payment Methods) |
+| PaySync online top-ups | Optional, off by default | `PAYSYNC_URL`, `PAYSYNC_KEY`, `PAYSYNC_WEBHOOK_SECRET` (see docs/PAYSYNC.md) |
 | PayFast cards | **Not implemented — awaiting credentials & docs** | Merchant ID + Secured Key (`PAYFAST_MERCHANT_ID`, `PAYFAST_SECURED_KEY` secrets) and PayFast's callback-signature documentation |
 | Transactional email | Outbox works; sending needs a key | `EMAIL_API_KEY` + `EMAIL_FROM` (Resend, verified domain) |
 | Supplier / provider APIs | Framework ready, none connected | Each supplier's base URL + API key + their real API contract |

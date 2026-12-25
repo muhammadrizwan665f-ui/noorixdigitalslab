@@ -5,7 +5,7 @@
   // Builds the React app into ./dist automatically before every deploy (so the dashboard needs no separate build command)
   "build": { "command": "npm run build" },
   "compatibility_date": "2025-06-01",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
@@ -37,6 +37,7 @@
   //   GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET - optional, enables "Continue with Google" (docs/GOOGLE_LOGIN.md)
   //   EMAIL_API_KEY   - optional (Resend) for transactional email
   //   PAYFAST_MERCHANT_ID / PAYFAST_SECURED_KEY - optional, PayFast gateway
+  //   PAYSYNC_URL / PAYSYNC_KEY / PAYSYNC_WEBHOOK_SECRET - optional, online wallet top-ups (docs/PAYSYNC.md)
   //   PROVIDER_<CODE>_KEY - optional, one per API provider
   "keep_vars": true
 }
