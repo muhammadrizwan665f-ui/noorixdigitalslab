@@ -44,7 +44,7 @@ export function Header() {
         <div className="container-x flex h-[68px] items-center gap-2 max-sm:px-3 sm:gap-3 xl:gap-5">
           <Link to="/" className="shrink-0" aria-label="Home"><Logo /></Link>
           <nav className="hidden items-center gap-0.5 lg:flex" aria-label="Main">
-            <Link to="/" className={`flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm font-semibold transition ${on('/') ? 'bg-brand text-white shadow-glow' : 'text-slate-200 hover:bg-white/10'}`}><Icon name="home" className="h-4 w-4" />Home</Link>
+            <Link to="/" className={`lg:max-xl:hidden flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm font-semibold transition ${on('/') ? 'bg-brand text-white shadow-glow' : 'text-slate-200 hover:bg-white/10'}`}><Icon name="home" className="h-4 w-4" />Home</Link>
             <NavMenu label="Products" active={path.startsWith('/products') && !path.includes('?')} items={[['/products', 'All products'], ['/products?flag=trending', 'Trending'], ['/products?flag=featured', 'Featured'], ['/products?flag=deal', 'Deals']]} />
             {catItems.length > 0 && <NavMenu label="Categories" items={catItems} />}
             <Link to="/products?flag=deal" className="rounded-full px-3.5 py-2 text-sm font-medium text-slate-200 transition hover:bg-white/10">Deals</Link>
