@@ -27,8 +27,9 @@ export function createApp() {
     h.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     const path = new URL(c.req.url).pathname;
     if (path.startsWith('/api/')) {
+      h.set('X-Robots-Tag', 'noindex');
       // Anonymous catalogue reads may be reused by the browser briefly (faster repeat visits / back navigation); everything else is never cached.
-      const publicRead = c.req.method === 'GET' && c.res.status === 200 && !c.get('user') && /^\/api\/public\/(home|categories|products)/.test(path);
+      const publicRead = c.req.method === 'GET' && c.res.status === 200 && !c.get('user') && /^\/api\/public\/(home|categories|products|shop)/.test(path);
       h.set('Cache-Control', publicRead ? 'private, max-age=30, stale-while-revalidate=120' : 'no-store');
     }
   });
@@ -84,6 +85,10 @@ export function createApp() {
   app.get('/files/img/:name', async (c) => {
     const r = await serveObject(c.env, `img/${c.req.param('name')}`);
     if (r.ok) r.headers.set('Cache-Control', 'public, max-age=86400');
+    // "Download QR" on the payment page: ?download=<name> makes the browser save the picture instead of showing it.
+    const as = (c.req.query('download') ?? '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+    const ext = ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/svg+xml': 'svg' } as Record<string, string>)[r.headers.get('Content-Type') ?? ''];
+    if (r.ok && as && ext) r.headers.set('Content-Disposition', `attachment; filename="${as}.${ext}"`);
     return r;
   });
   app.all('/api/*', (c) => c.json({ error: { code: 'not_found', message: 'Unknown API route' } }, 404));

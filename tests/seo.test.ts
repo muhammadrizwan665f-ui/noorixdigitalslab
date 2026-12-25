@@ -31,7 +31,7 @@ test('homepage: own title/description, canonical, OG/Twitter, valid Organization
 test('product page: unique head, Product + Offer JSON-LD from real plan data, breadcrumbs, no invented reviews/ratings', async () => {
   const { get, slug } = await setup(); const r = await get('/products/' + slug); const h = await r.text();
   assert.equal(r.status, 200); assert.equal(canonical(h), `https://bmart.store/products/${slug}`); assert.equal(meta(h, 'robots'), 'index,follow');
-  assert.match(h, /<title>Real Tool — Buy Online, Instant Delivery/); assert.match(meta(h, 'description')!, /From US\$5\.17/);
+  assert.match(h, /<title>Real Tool — Buy Online \| /); assert.match(meta(h, 'description')!, /From US\$5\.17/);
   const p = ld(h).find((x) => x['@type'] === 'Product'); assert.ok(p); assert.equal(p.name, 'Real Tool');
   assert.equal(p.offers['@type'], 'AggregateOffer'); assert.equal(p.offers.lowPrice, '5.17'); assert.equal(p.offers.highPrice, '41.38'); assert.equal(p.offers.priceCurrency, 'USD'); assert.equal(p.offers.offerCount, 2); assert.equal(p.offers.availability, 'https://schema.org/InStock');
   const bc = ld(h).find((x) => x['@type'] === 'BreadcrumbList'); assert.deepEqual(bc.itemListElement.map((i: any) => i.item), ['https://bmart.store/', 'https://bmart.store/products', 'https://bmart.store/category/ai-tools', `https://bmart.store/products/${slug}`]);
@@ -116,4 +116,25 @@ test('international SEO: worldwide copy, en_US locale, hreflang, geo hint, verif
   const priv = await (await get('/login')).text(); assert.ok(!/hreflang/.test(priv), 'no hreflang on noindex pages');
   assert.ok(!/window\.__GEO/.test(home));            // no country header in tests
   const p = await (await get('/products/' + slug)).text(); assert.ok(!/ratingValue/.test(p));
+});
+
+test('article page: inline links, bold text, live products from the store and next articles are in the HTML; hidden products are not', async () => {
+  const { env, get, slug } = await setup(); const p = POSTS.find((x) => x.shop?.category === 'ai-tools' && x.more)!;
+  const h = await (await get(`/blog/${p.slug}`)).text();
+  assert.match(h, new RegExp(`href="/products/${slug}"`)); assert.match(h, /<strong>/); assert.match(h, /<h2>Read next<\/h2>/); for (const m of p.more!) assert.match(h, new RegExp(`href="/blog/${m}"`));
+  assert.ok(!/\*\*|\]\(\//.test(h)); assert.equal(meta(h, 'description'), p.description.replace(/&/g, '&amp;').replace(/"/g, '&quot;'));
+  const api = await (await get(`/api/public/shop?slugs=nope,${slug}&category=ai-tools`)).json() as any[]; assert.equal(api[0].slug, slug); assert.equal(new Set(api.map((x) => x.id)).size, api.length);
+  await env.DB.prepare("UPDATE products SET status='hidden' WHERE slug=?").bind(slug).run().catch(() => env.DB.prepare("UPDATE products SET status='draft' WHERE slug=?").bind(slug).run());
+  assert.doesNotMatch(await (await get(`/blog/${p.slug}`)).text(), new RegExp(`href="/products/${slug}"`));
+});
+test('product, category and home pages link to guides; Google may load the public API it needs to render pages, but not list it', async () => {
+  const { get, slug } = await setup();
+  assert.match(await (await get(`/products/${slug}`)).text(), /<h2>Helpful guides<\/h2><ul><li><a href="\/blog\//); assert.match(await (await get('/category/ai-tools')).text(), /<h2>Guides<\/h2>/); assert.match(await (await get('/')).text(), /href="\/blog\/pay-online-in-pakistan/);
+  const rb = await (await get('/robots.txt')).text(); assert.match(rb, /^Allow: \/api\/public\/$/m); assert.match(rb, /^Disallow: \/api\/$/m);
+  assert.equal((await get('/api/public/settings')).headers.get('x-robots-tag'), 'noindex');
+});
+test('Download QR: the image is sent as a file with a safe name, and still opens normally without the option', async () => {
+  const { env, get } = await setup(); await env.FILES.put('img/qr1.png', new Uint8Array([137, 80, 78, 71]), { httpMetadata: { contentType: 'image/png' } });
+  const d = await get('/files/img/qr1.png?download=' + encodeURIComponent('bmart-Easypaisa"\r\nX: 1-qr')); assert.equal(d.status, 200); assert.equal(d.headers.get('content-disposition'), 'attachment; filename="bmart-easypaisa-x-1-qr.png"');
+  assert.equal((await get('/files/img/qr1.png')).headers.get('content-disposition'), null); assert.equal((await get('/files/img/none.png?download=a')).status, 404);
 });

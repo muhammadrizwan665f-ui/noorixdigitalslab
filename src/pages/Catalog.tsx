@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearch } from '../lib/router';
 import { useApi, useApp } from '../lib/store';
 import { Badge, ErrorBox, Icon, Loading, Pagination, ProductArt, Empty } from '../components/ui';
@@ -11,6 +11,8 @@ import { CATEGORY_COPY, GENERIC_CATEGORY_INTRO } from '../content/categories';
 
 import { MobileProductDetail } from './MobileProduct';
 import { useIsMobile } from '../lib/useMedia';
+
+const Guides = lazy(() => import('../components/Guides'));
 
 /** `fixedCategory` is set on the clean /category/:slug URLs; the old /products?category= links keep working. */
 export function Products({ fixedCategory }: { fixedCategory?: string }) {
@@ -65,6 +67,7 @@ export function Products({ fixedCategory }: { fixedCategory?: string }) {
             <><div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3">{data.items.map((p: any) => <ProductCard key={p.id} p={p} />)}</div><Pagination page={page} total={data.total} pageSize={12} onChange={(p) => set('page', String(p))} /></>)}
         </div>
       </div>
+      {category && <Suspense fallback={null}><Guides category={category} className="mt-10" /></Suspense>}
     </div>
   );
 }
@@ -76,7 +79,7 @@ export function ProductDetail({ slug }: { slug: string }) {
   const [planId, setPlanId] = useState(''); const [input, setIn] = useState<Record<string, string>>({}); const [tab, setTab] = useState('description'); const [err, setErr] = useState('');
   useEffect(() => { if (p) { setPlanId(p.plans.find((x: any) => x.inStock)?.id ?? p.plans[0]?.id ?? ''); } }, [p]);
   useEffect(() => { if (p) track('view_item', { item_id: p.id, item_name: p.name, value: Math.min(...p.plans.map((x: any) => x.price)) / 100 }); }, [p?.id]);
-  useSeo(p ? (p.seoTitle || `${p.name} — Buy Online, Instant Delivery | ${brand.name}`).slice(0, 70) : undefined, p ? (p.seoDescription || `${p.shortDescription || p.name} From ${usd(Math.min(...p.plans.map((x: any) => x.price)))}.`).slice(0, 158) : undefined);
+  useSeo(p ? (p.seoTitle || `${p.name} — Buy Online${p.deliveryType === 'manual' ? '' : ', Instant Delivery'} | ${brand.name}`).slice(0, 70) : undefined, p ? (p.seoDescription || `${p.shortDescription || p.name} From ${usd(Math.min(...p.plans.map((x: any) => x.price)))}.`).slice(0, 158) : undefined);
   useNoindex(!loading && (!!error || !p));
   if (loading) return <Loading />; if (error || !p) return <div className="container-x py-10"><ErrorBox message={error || 'Product not found'} /></div>;
   const plan = p.plans.find((x: any) => x.id === planId);
@@ -102,6 +105,7 @@ export function ProductDetail({ slug }: { slug: string }) {
             <div className="whitespace-pre-line p-5 text-sm leading-relaxed text-slate-700">{tab === 'description' ? p.description || p.shortDescription : tab === 'terms' ? p.terms || 'No special terms.' : p.refundEligible ? (p.refundPolicy || 'Refund eligible — see our Refund Policy page.') : 'This product is not eligible for refunds.'}</div></div>
           <Reviews p={p} />
           {p.related.length > 0 && <div><h2 className="mb-3 text-lg font-bold">Related products</h2><div className="grid grid-cols-2 gap-3 md:grid-cols-4">{p.related.map((r: any) => <ProductCard key={r.id} p={r} />)}</div></div>}
+          <Suspense fallback={null}><Guides category={p.categorySlug} product={p.slug} /></Suspense>
         </div>
         <aside className="lg:sticky lg:top-24 lg:self-start"><div className="card space-y-4 p-5">
           <div><span className="label">Choose a plan</span><div className="space-y-2">{p.plans.map((x: any) => (

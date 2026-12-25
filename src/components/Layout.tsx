@@ -25,7 +25,7 @@ function CurrencySwitch() {
   if (settings.usdt_enabled === '0') return null;
   const rate = Number(settings.usdt_rate) || 290;
   return <div role="group" aria-label={`Currency (1 USDT = ${rate} PKR)`} title={`1 USDT = ${rate} PKR`} className="mr-1 flex rounded-full border border-white/20 bg-white/5 p-0.5 text-xs font-bold">
-    {(['PKR', 'USDT'] as const).map((c) => <button key={c} type="button" aria-pressed={currency === c} onClick={() => setCurrency(c)} className={`rounded-full px-2.5 py-1 transition ${currency === c ? 'bg-brand text-white shadow-glow' : 'text-slate-300 hover:text-white'}`}>{c}</button>)}
+    {(['PKR', 'USDT'] as const).map((c) => <button key={c} type="button" aria-pressed={currency === c} onClick={() => setCurrency(c)} className={`rounded-full px-2 py-1 transition sm:px-2.5 ${currency === c ? 'bg-brand text-white shadow-glow' : 'text-slate-300 hover:text-white'}`}>{c}</button>)}
   </div>;
 }
 
@@ -41,7 +41,7 @@ export function Header() {
     <>
       <div className="bg-gradient-to-r from-brand-600 via-brand to-brand-600 px-4 py-2 text-center text-xs font-semibold text-white sm:text-sm"><Icon name="sparkles" className="mr-1.5 inline h-4 w-4 align-[-3px]" />{promo}</div>
       <header className="sticky top-0 z-40 border-b border-white/10 bg-navy-900 text-white">
-        <div className="container-x flex h-[68px] items-center gap-3 xl:gap-5">
+        <div className="container-x flex h-[68px] items-center gap-2 max-sm:px-3 sm:gap-3 xl:gap-5">
           <Link to="/" className="shrink-0" aria-label="Home"><Logo /></Link>
           <nav className="hidden items-center gap-0.5 lg:flex" aria-label="Main">
             <Link to="/" className={`flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm font-semibold transition ${on('/') ? 'bg-brand text-white shadow-glow' : 'text-slate-200 hover:bg-white/10'}`}><Icon name="home" className="h-4 w-4" />Home</Link>
@@ -54,10 +54,10 @@ export function Header() {
             <Icon name="search" className="absolute left-3.5 top-2.5 h-[18px] w-[18px] text-slate-400" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search products…" aria-label="Search products" className="w-full rounded-full border border-brand/30 bg-white/5 py-2 pl-10 pr-4 text-sm text-white placeholder:text-slate-400 transition focus:border-brand focus:bg-white/10 focus:outline-none" />
           </form>
-          <div className="ml-auto flex items-center gap-1 md:ml-0">
+          <div className="ml-auto flex items-center max-sm:-mr-1 sm:gap-1 md:ml-0">
             {me.user && <Link to="/dashboard/wallet" className="mr-1 hidden items-center gap-2 rounded-full border border-brand/30 bg-white/5 py-1.5 pl-3 pr-4 text-sm font-semibold transition hover:bg-white/10 2xl:flex" aria-label="Wallet balance"><Icon name="wallet" className="h-4 w-4 text-cyan2" />{pkr(me.balance)}</Link>}
             <CurrencySwitch />
-            <ThemeMenu />
+            <ThemeMenu className="max-[379px]:hidden" />
             <Link to="/cart" className="relative rounded-full p-2 hover:bg-white/10" aria-label={`Cart, ${cart.length} items`}><Icon name="cart" /><span className="absolute -right-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-brand px-1 text-[11px] font-bold shadow-glow">{cart.length}</span></Link>
             {me.user ? (
               <div className="hidden items-center gap-1 sm:flex">

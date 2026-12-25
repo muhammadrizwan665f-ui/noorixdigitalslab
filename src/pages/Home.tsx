@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { Link, useNavigate } from '../lib/router';
 import { useApi, useApp } from '../lib/store';
 import { get } from '../lib/api';
@@ -11,6 +11,7 @@ import { useIsMobile } from '../lib/useMedia';
 import { waLink } from '../lib/format';
 import { useSeo } from '../lib/seo';
 
+const Guides = lazy(() => import('../components/Guides'));
 const Head = ({ eyebrow, title, sub, to, cta = 'View all' }: { eyebrow?: string; title: React.ReactNode; sub?: string; to?: string; cta?: string }) => (
   <div className="mb-6 flex flex-wrap items-end justify-between gap-4"><div>{eyebrow && <div className="eyebrow">{eyebrow}</div>}<h2 className="text-2xl font-extrabold sm:text-4xl">{title}</h2>{sub && <p className="mt-2 max-w-xl text-sm text-slate-500 sm:text-base">{sub}</p>}</div>
     {to && <Link to={to} className="btn-outline !rounded-full">{cta}<Icon name="arrow" className="h-4 w-4" /></Link>}</div>
@@ -122,6 +123,8 @@ export default function Home() {
         <div className="grid flex-1 gap-4 sm:grid-cols-3">{[['wallet', 'Secure Payments', 'USDT, bank, local wallets'], ['bolt', 'Instant Activation', 'On automatic products'], ['headset', 'Dedicated Support', 'Tickets and WhatsApp']].map(([ic, t, d]) => <div key={t} className="flex items-center gap-3"><Icon name={ic} className="h-8 w-8 shrink-0 text-cyan2" /><div><div className="text-sm font-bold text-white">{t}</div><div className="text-xs text-slate-400">{d}</div></div></div>)}</div>
         <div className="rounded-2xl bg-gradient-to-r from-brand to-brand-600 px-8 py-3 text-center shadow-glow"><div className="text-xs text-white/80">Powered by</div><div className="text-2xl font-black italic text-white">{brand.name}</div></div>
       </div></section>
+
+      <Suspense fallback={null}><Guides home title="Helpful guides before you buy" className="order-4 md:order-none container-x mt-16" /></Suspense>
 
       <section className="order-4 md:order-none container-x mt-16" aria-labelledby="about-store">
         <h2 id="about-store" className="text-2xl font-extrabold sm:text-3xl">Buy digital subscriptions online, from anywhere in the world</h2>

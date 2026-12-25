@@ -8,6 +8,7 @@
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
+    "blog:meta": "tsx scripts/gen-blog-meta.ts",
     "deploy": "npm run build && wrangler deploy",
     "db:migrate:local": "wrangler d1 migrations apply noorix-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply noorix-db --remote"

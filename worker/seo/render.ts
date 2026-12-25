@@ -1,7 +1,7 @@
 import type { Env } from '../types';
-import { CARD_SQL, WHERE_LIVE, card } from '../routes/public';
+import { CARD_SQL, WHERE_LIVE, card, shopItems } from '../routes/public';
 import { getSettings } from '../lib/notify';
-import { POSTS, getPost, type Block } from '../../src/content/blog';
+import { HOME_GUIDES, POSTS, TOPICS, getPost, guidesFor, inline, type Block, type Post, type Topic } from '../../src/content/blog';
 import { CATEGORY_COPY, GENERIC_CATEGORY_INTRO } from '../../src/content/categories';
 import { clip, esc, jsonLd, moneyUsd, usd } from './util';
 
@@ -16,7 +16,10 @@ const POLICY_TITLES: Record<string, string> = { terms: 'Terms & Conditions', pri
 
 const crumbs = (site: string, items: [string, string][]) => ({ '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: items.map(([name, path], i) => ({ '@type': 'ListItem', position: i + 1, name, item: site + path })) });
 const crumbHtml = (items: [string, string][]) => `<nav aria-label="Breadcrumb"><ol class="bc">${items.map(([n, p], i) => `<li>${i < items.length - 1 ? `<a href="${esc(p)}">${esc(n)}</a>` : esc(n)}</li>`).join('')}</ol></nav>`;
-const blocks = (b: Block[]) => b.map((x) => ('h2' in x ? `<h2>${esc(x.h2)}</h2>` : 'p' in x ? `<p>${esc(x.p)}</p>` : 'ul' in x ? `<ul>${x.ul.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : `<ol>${x.ol.map((i) => `<li>${esc(i)}</li>`).join('')}</ol>`)).join('');
+const rich = (t: string) => inline(t).map((x) => (x.to ? `<a href="${esc(x.to)}">${esc(x.t)}</a>` : x.b ? `<strong>${esc(x.t)}</strong>` : esc(x.t))).join('');
+const blocks = (b: Block[]) => b.map((x) => ('h2' in x ? `<h2>${rich(x.h2)}</h2>` : 'h3' in x ? `<h3>${rich(x.h3)}</h3>` : 'p' in x ? `<p>${rich(x.p)}</p>` : 'ul' in x ? `<ul>${x.ul.map((i) => `<li>${rich(i)}</li>`).join('')}</ul>` : `<ol>${x.ol.map((i) => `<li>${rich(i)}</li>`).join('')}</ol>`)).join('');
+const postLinks = (p: Post[]) => `<ul>${p.map((x) => `<li><a href="/blog/${x.slug}">${esc(x.title)}</a></li>`).join('')}</ul>`;
+const guides = (title: string, p: Post[]) => (p.length ? `<h2>${title}</h2>${postLinks(p)}` : '');
 const productList = (items: any[], fmt: (n: number) => string) => `<ul class="plist">${items.map((p) => `<li><a href="/products/${esc(p.slug)}">${esc(p.name)}</a> — ${esc(p.shortDescription)}${p.fromPrice ? ` <span>From ${esc(fmt(p.fromPrice))}</span>` : ''}</li>`).join('')}</ul>`;
 const absImg = (site: string, url: string | null) => (url ? (url.startsWith('http') ? url : site + url) : `${site}/og-image.png`);
 
@@ -59,7 +62,7 @@ export async function resolvePage(env: Env, rawPath: string, query: URLSearchPar
       ld: [org, website, ...(f.length ? [faqLd(f)] : [])],
       body: `<h1>${esc(brand)} — ${esc(tagline)}</h1><p>${esc(brand)} is an international online store for digital subscriptions and services, serving customers worldwide. Browse streaming, AI tools, software and other digital products, compare the plans, see the price in US dollars (USDT) or Pakistani rupees and order from your wallet balance. Powered by ${esc(parent)}.</p>
         <h2>Categories</h2><ul>${c.map((x: any) => `<li><a href="/category/${esc(x.slug)}">${esc(x.name)}</a></li>`).join('')}</ul>
-        <h2>Featured products</h2>${productList(items, price)}<p><a href="/products">View all products</a></p>${faqHtml(f)}` };
+        <h2>Featured products</h2>${productList(items, price)}<p><a href="/products">View all products</a></p>${guides('Helpful guides', HOME_GUIDES.map((x) => getPost(x)!).filter(Boolean))}<p><a href="/blog">All guides</a></p>${faqHtml(f)}` };
   }
 
   if (path === '/products') {
@@ -88,7 +91,7 @@ export async function resolvePage(env: Env, rawPath: string, query: URLSearchPar
     const trail: [string, string][] = [['Home', '/'], ['All Products', '/products'], [cat.name, `/category/${slug}`]];
     return { ...base, canonical: `${site}/category/${slug}`, robots: items.length ? ([...query.keys()].length ? 'noindex,follow' : 'index,follow') : 'noindex,follow', title: `${cat.name} — Buy Online, Worldwide Delivery | ${brand}`,
       description: clip(`${intro} Prices in USD on ${brand}.`, 158), ld: [crumbs(site, trail)],
-      body: `${crumbHtml(trail)}<h1>${esc(cat.name)}</h1><p>${esc(intro)}</p>${copy ? `<h2>Before you buy</h2><ul>${copy.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}<h2>${esc(cat.name)} products</h2>${productList(items, price)}` };
+      body: `${crumbHtml(trail)}<h1>${esc(cat.name)}</h1><p>${esc(intro)}</p>${copy ? `<h2>Before you buy</h2><ul>${copy.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}<h2>${esc(cat.name)} products</h2>${productList(items, price)}${guides('Guides', guidesFor(POSTS, { category: slug }, 4))}` };
   }
 
   if ((m = path.match(/^\/products\/([^/]+)$/))) {
@@ -111,28 +114,30 @@ export async function resolvePage(env: Env, rawPath: string, query: URLSearchPar
       ...(p.rating_count > 0 ? { aggregateRating: { '@type': 'AggregateRating', ratingValue: Number(p.rating_avg).toFixed(1), reviewCount: p.rating_count } } : {}),
       offers: pl.length === 1 ? offer(pl[0]) : { '@type': 'AggregateOffer', priceCurrency: 'USD', lowPrice: moneyUsd(lo, rate), highPrice: moneyUsd(hi, rate), offerCount: pl.length, availability: pl.some((x: any) => x.inStock) ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock', url: `${site}/products/${p.slug}`, offers: pl.map(offer) } };
     return { ...base, ogType: 'product', image, canonical: `${site}/products/${p.slug}`, robots: p.is_demo ? 'noindex,follow' : 'index,follow',
-      title: clip(full.seo_title?.trim() || `${p.name} — Buy Online, Instant Delivery | ${brand}`, 70),
+      title: clip(full.seo_title?.trim() || `${p.name} — Buy Online${p.delivery_type === 'manual' ? '' : ', Instant Delivery'} | ${brand}`, 70),
       description: clip(full.seo_description?.trim() || `${p.short_description || p.name} From ${price(lo)}. ${delivery}`, 158),
       ld: [crumbs(site, trail), ...(p.is_demo ? [] : [product])],
       body: `${crumbHtml(trail)}<h1>${esc(p.name)}</h1><p>${esc(p.short_description)}</p>${desc && desc !== p.short_description ? `<h2>About ${esc(p.name)}</h2><p>${esc(desc)}</p>` : ''}
         ${features.length ? `<h2>Features</h2><ul>${features.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>` : ''}
         <h2>Plans and prices</h2><ul>${pl.map((x: any) => `<li>${esc(x.name)}${x.duration_label ? ` (${esc(x.duration_label)})` : ''} — ${esc(price(x.price))} — ${x.inStock ? 'In stock' : 'Out of stock'}</li>`).join('')}</ul>
         <h2>Delivery</h2><p>${esc(delivery)}</p>${full.terms ? `<h2>Terms</h2><p>${esc(clip(full.terms, 1500))}</p>` : ''}
-        ${related.results.length ? `<h2>Related products</h2>${productList(related.results.map(card), price)}` : ''}` };
+        ${related.results.length ? `<h2>Related products</h2>${productList(related.results.map(card), price)}` : ''}${guides('Helpful guides', guidesFor(POSTS, { category: p.category_slug, product: p.slug }))}` };
   }
 
   if (path === '/blog') {
-    return { ...base, canonical: `${site}/blog`, title: `Blog — Guides to Digital Subscriptions | ${brand}`, description: `Practical guides on digital subscriptions, safe online buying and using your ${brand} wallet.`,
+    return { ...base, canonical: `${site}/blog`, title: `Blog — Guides to Digital Tools and Subscriptions | ${brand}`, description: `Practical guides on paying online, streaming, AI tools, design, security and small business, written by the ${brand} team.`,
       ld: [crumbs(site, [['Home', '/'], ['Blog', '/blog']])],
-      body: `${crumbHtml([['Home', '/'], ['Blog', '/blog']])}<h1>${esc(brand)} Blog</h1><ul>${POSTS.map((x) => `<li><a href="/blog/${x.slug}">${esc(x.title)}</a> — ${esc(x.description)}</li>`).join('')}</ul>` };
+      body: `${crumbHtml([['Home', '/'], ['Blog', '/blog']])}<h1>${esc(brand)} Blog</h1>${(Object.keys(TOPICS) as Topic[]).map((t) => `<h2>${esc(TOPICS[t])}</h2><ul>${POSTS.filter((x) => x.topic === t).map((x) => `<li><a href="/blog/${x.slug}">${esc(x.title)}</a> — ${esc(x.description)}</li>`).join('')}</ul>`).join('')}` };
   }
   if ((m = path.match(/^\/blog\/([^/]+)$/))) {
     const post = getPost(decodeURIComponent(m[1]));
     if (!post) return notFound(site, brand, path);
+    const items = post.shop ? await shopItems(env, post.shop.products ?? [], post.shop.category) : [];
+    const next = (post.more ?? []).map((x) => getPost(x)!).filter(Boolean);
     const trail: [string, string][] = [['Home', '/'], ['Blog', '/blog'], [post.title, `/blog/${post.slug}`]];
-    return { ...base, ogType: 'article', canonical: `${site}/blog/${post.slug}`, title: clip(`${post.title} | ${brand}`, 70), description: post.description,
-      ld: [crumbs(site, trail), { '@context': 'https://schema.org', '@type': 'BlogPosting', headline: post.title, description: post.description, datePublished: post.published, dateModified: post.updated, inLanguage: 'en', image: `${site}/og-image.png`, mainEntityOfPage: `${site}/blog/${post.slug}`, author: { '@id': `${site}/#organization` }, publisher: { '@id': `${site}/#organization` } }],
-      body: `${crumbHtml(trail)}<article><h1>${esc(post.title)}</h1><p><em>Updated ${esc(post.updated)} · ${post.minutes} min read</em></p>${blocks(post.body)}</article>` };
+    return { ...base, ogType: 'article', canonical: `${site}/blog/${post.slug}`, title: `${post.title} | ${brand}`, description: post.description,
+      ld: [crumbs(site, trail), { '@context': 'https://schema.org', '@type': 'BlogPosting', headline: post.title, description: post.description, datePublished: post.published, dateModified: post.updated, inLanguage: 'en', image: `${site}/og-image.png`, mainEntityOfPage: `${site}/blog/${post.slug}`, articleSection: TOPICS[post.topic], author: { '@id': `${site}/#organization` }, publisher: { '@id': `${site}/#organization` } }],
+      body: `${crumbHtml(trail)}<article><h1>${esc(post.title)}</h1><p><em>Updated ${esc(post.updated)} · ${post.minutes} min read</em></p>${blocks(post.body)}</article>${items.length ? `<h2>Related products</h2>${productList(items, price)}` : ''}${guides('Read next', next)}${post.related.length ? `<ul>${post.related.map((r) => `<li><a href="${esc(r.to)}">${esc(r.label)}</a></li>`).join('')}</ul>` : ''}` };
   }
 
   if (path === '/support') {
@@ -177,6 +182,7 @@ export const robotsTxt = (site: string) => `User-agent: *
 Allow: /
 Disallow: /admin
 Disallow: /dashboard
+Allow: /api/public/
 Disallow: /api/
 Disallow: /cart
 Disallow: /login

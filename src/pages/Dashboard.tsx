@@ -3,10 +3,10 @@ import { Link, useNavigate, useRouter, useSearch } from '../lib/router';
 import { useApi, useApp } from '../lib/store';
 import { api, get, post, patch, ApiError } from '../lib/api';
 import { Badge, Button, Empty, ErrorBox, Field, Icon, Loading, Pagination, Select, Table, TextArea, useAction } from '../components/ui';
-import { fmtDate, fmtDateTime, pkr, toPaisa, usdtRate, usdtToPaisa, uuid } from '../lib/format';
+import { fmtDate, fmtDateTime, pkr, toPaisa, usdtRate, usdtToPaisa, uuid, isCrypto, sendAmount } from '../lib/format';
 import { addFundsLink, Stars } from '../components/Trust';
 import { track } from '../lib/track';
-import { MethodDetails, MethodPicker } from '../components/PayMethod';
+import { MethodDetails, MethodPicker, QrCode } from '../components/PayMethod';
 
 const NAV: [string, string, string][] = [['/dashboard', 'Dashboard', 'home'], ['/dashboard/wallet', 'Wallet', 'wallet'], ['/dashboard/orders', 'My Orders', 'box'], ['/dashboard/tickets', 'Support Tickets', 'ticket'], ['/dashboard/notifications', 'Notifications', 'bell'], ['/dashboard/settings', 'Profile & Security', 'cog']];
 
@@ -104,7 +104,7 @@ function AddFunds({ onDone, initialOpen, initialAmount = '' }: { onDone: () => v
   });
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setErr(''); if (!m) return;
-    const paisa = toPk(amount); const min = online ? m.onlineMin : m.minAmount; if (!(paisa >= min)) { setErr(`Minimum amount is ${pkr(min)}`); return; }
+    const typedPaisa = toPk(amount); const paisa = isCrypto(m) ? typedPaisa : Math.ceil(typedPaisa / 100) * 100; /* the same whole rupees the page asked for */ const min = online ? m.onlineMin : m.minAmount; if (!(paisa >= min)) { setErr(`Minimum amount is ${sendAmount(min, m)}`); return; }
     if (online) { await payOnline(); return; }
     await run(async () => {
       try {
@@ -129,6 +129,7 @@ function AddFunds({ onDone, initialOpen, initialAmount = '' }: { onDone: () => v
           {online ? <div className="space-y-4 self-start rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:p-5">
             <div className="flex items-center gap-3"><span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-emerald-600 text-white"><Icon name="bolt" className="h-5 w-5" /></span><div><h3 className="font-bold text-navy-900">Auto Payment</h3><p className="text-sm font-medium text-emerald-700">Usually approved in about 5 minutes</p></div></div>
             <ol className="space-y-2.5 text-sm text-slate-700">{[`Continue and send the exact amount to our ${m.name} account.`, 'Enter the name on the account you paid from.', 'Your wallet is topped up by itself. No screenshot needed.'].map((t, i) => <li key={t} className="flex gap-2.5"><span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-white text-xs font-bold text-navy-900 ring-1 ring-slate-200">{i + 1}</span>{t}</li>)}</ol>
+            {m.qrUrl && <details className="rounded-xl border border-slate-200 bg-white p-3"><summary className="cursor-pointer text-sm font-semibold text-navy-900">Paying by QR code? Save it here first</summary><div className="mt-3 flex justify-center"><QrCode m={m} /></div></details>}
             {err && <p role="alert" className="text-sm text-red-600">{err}</p>}<Button loading={busy} className="btn-primary w-full">Continue to Auto Payment</Button>
             <p className="text-sm text-slate-600">Already sent it in the last hour? Don’t pay again. Continue and enter the name, and we will find it.</p></div>
           : <div className="space-y-4"><Field label="Transaction ID (TID)" required minLength={4} value={ref} onChange={(e) => setRef(e.target.value)} /><Field label="Sender name / account (optional)" value={sender} onChange={(e) => setSender(e.target.value)} />

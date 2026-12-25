@@ -1,9 +1,12 @@
+import { Suspense, lazy } from 'react';
 import { Link } from '../lib/router';
 import { useApi, useApp } from '../lib/store';
 import { Badge, Icon, ProductArt } from '../components/ui';
 import { ProductCard } from '../components/ProductCard';
 import { pkr } from '../lib/format';
 import { BuyHelpers, RatingLine, Reviews, TrustBadges, addFundsLink } from '../components/Trust';
+
+const Guides = lazy(() => import('../components/Guides'));
 
 interface Props {
   p: any; plan: any; planId: string; setPlanId: (id: string) => void;
@@ -86,6 +89,7 @@ export function MobileProductDetail({ p, plan, planId, setPlanId, input, setIn, 
 
       {p.related.length > 0 && <section className="mt-6"><h2 className="container-x mb-3 text-lg font-extrabold">Related products</h2>
         <div className="flex snap-x gap-3 overflow-x-auto px-4 pb-2 scrollbar-none">{p.related.map((r: any) => <div key={r.id} className="w-44 shrink-0 snap-start"><ProductCard p={r} compact /></div>)}</div></section>}
+      <Suspense fallback={null}><Guides category={p.categorySlug} product={p.slug} className="container-x mt-6" /></Suspense>
 
       <div className="fixed inset-x-0 bottom-0 z-40 border-t border-brand/30 bg-navy-900 px-4 pt-3 text-white shadow-[0_-12px_30px_-10px_rgb(0_0_0/.6)]" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + .75rem)' }}>
         {err && <p className="mb-2 text-xs font-semibold text-red-300" role="alert">{err}</p>}

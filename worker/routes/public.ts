@@ -72,6 +72,21 @@ pub.get('/products', async (c) => {
   return c.json({ items: rows.results.map(card), total: total?.n ?? 0, page: q.page, pageSize: q.pageSize });
 });
 
+/** Products for a blog article: the named ones first (hidden or deleted ones are skipped), then best sellers of the category. */
+export async function shopItems(env: HonoEnv['Bindings'], slugs: string[], category?: string, limit = 4) {
+  const want = [...new Set(slugs)].slice(0, 8);
+  const a = want.length ? (await env.DB.prepare(`${CARD_SQL} WHERE ${WHERE_LIVE} AND p.is_demo=0 AND p.slug IN (${want.map(() => '?').join(',')})`).bind(...want).all<any>()).results.sort((x, y) => want.indexOf(x.slug) - want.indexOf(y.slug)) : [];
+  if (category && a.length < limit) {
+    const fill = (await env.DB.prepare(`${CARD_SQL} WHERE ${WHERE_LIVE} AND p.is_demo=0 AND c.slug=? ORDER BY p.sales_count DESC, p.created_at DESC LIMIT 12`).bind(category).all<any>()).results;
+    for (const x of fill) if (a.length < limit && !a.some((y) => y.id === x.id)) a.push(x);
+  }
+  return a.slice(0, limit).map(card);
+}
+pub.get('/shop', async (c) => {
+  const q = parse(z.object({ slugs: z.string().max(900).default(''), category: z.string().max(60).optional() }), c.req.query());
+  return c.json(await shopItems(c.env, q.slugs.split(',').filter(Boolean), q.category));
+});
+
 pub.get('/products/:slug', async (c) => {
   const p = await c.env.DB.prepare(`${CARD_SQL} WHERE ${WHERE_LIVE} AND p.slug=?`).bind(c.req.param('slug')).first<any>();
   if (!p) throw notFound('Product not found');

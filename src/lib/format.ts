@@ -12,6 +12,9 @@ export const pkr = (paisa: number | null | undefined) => {
   if (cur === 'USDT' && !(typeof location !== 'undefined' && location.pathname.startsWith('/admin'))) return fmtUsdt(v / rate);
   return 'PKR ' + v.toLocaleString('en-PK', { maximumFractionDigits: 2 });
 };
+/** Wallets and banks in Pakistan take whole rupees; crypto takes USDT cents. What the customer must send is therefore always in the method's own currency, whatever prices are displayed in. */
+export const isCrypto = (m: { code?: string; name?: string }) => /usdt|tether|trc20|bep20|erc20|binance|bybit|crypto/i.test(`${m.code ?? ''} ${m.name ?? ''}`);
+export const sendAmount = (paisa: number, m: { code?: string; name?: string }) => (isCrypto(m) ? fmtUsdt(Math.ceil(paisa / rate - 1e-6) / 100) : 'PKR ' + Math.ceil(paisa / 100).toLocaleString('en-PK'));
 const pk = { timeZone: 'Asia/Karachi' } as const;
 const d = (s: string) => new Date(s.endsWith('Z') ? s : s + 'Z');
 export const fmtDate = (s?: string | null) => (s ? d(s).toLocaleDateString('en-GB', { ...pk, day: '2-digit', month: 'short', year: 'numeric' }) : '—');
