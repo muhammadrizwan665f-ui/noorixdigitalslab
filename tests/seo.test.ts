@@ -153,8 +153,8 @@ test('category page: ItemList of real products and visible FAQ text', async () =
   assert.equal(l.itemListElement[0].url, `https://bmart.store/products/${slug}`); assert.match(h, /shared and a private AI plan/);
 });
 test('IndexNow: submits everything once, then only changes; a refusal is retried', async () => {
-  const { submitChangedPages, INDEXNOW_KEY } = await import('../worker/services/indexnow'); const { env, slug } = await setup(); const sent: any[] = []; let status = 500;
-  assert.equal(readFileSync(new URL(`../public/${INDEXNOW_KEY}.txt`, import.meta.url), 'utf8'), INDEXNOW_KEY);
+  const { submitChangedPages, INDEXNOW_KEY } = await import('../worker/services/indexnow'); const { env, slug, get } = await setup(); const sent: any[] = []; let status = 500;
+  assert.equal(await (await get(`/${INDEXNOW_KEY}.txt`)).text(), INDEXNOW_KEY); assert.equal((await get('/none.txt')).status, 200);
   const send = (async (_u: any, i: any) => { sent.push(JSON.parse(i.body)); return new Response(null, { status }); }) as typeof fetch;
   assert.equal(await submitChangedPages(env, send), 0); status = 202; const n = await submitChangedPages(env, send); assert.ok(n > 60); assert.equal(sent[1].host, 'bmart.store'); assert.equal(await submitChangedPages(env, send), 0); assert.equal(sent.length, 2);
   await env.DB.prepare("UPDATE products SET updated_at='2030-01-01T00:00:00.000Z' WHERE slug=?").bind(slug).run(); assert.equal(await submitChangedPages(env, send), 1); assert.deepEqual(sent[2].urlList, [`https://bmart.store/products/${slug}`]);

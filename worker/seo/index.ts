@@ -3,11 +3,16 @@ import type { Env, HonoEnv } from '../types';
 import { buildSitemap, resolvePage, robotsTxt, type SeoPage } from './render';
 import { esc, jsonLd } from './util';
 import { pub } from '../routes/public';
+import { INDEXNOW_KEY } from '../services/indexnow';
 
 export const seo = new Hono<HonoEnv>();
 
 seo.get('/sitemap.xml', async (c) => c.body(await buildSitemap(c.env), 200, { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' }));
 seo.get('/robots.txt', (c) => c.text(robotsTxt(c.env.SITE_URL), 200, { 'Cache-Control': 'public, max-age=3600' }));
+
+seo.get(`/${INDEXNOW_KEY}.txt`, (c) => c.text(INDEXNOW_KEY));
+/** Static file. Copied because responses from ASSETS have read-only headers and the security-header middleware adds to them. */
+export const asset = async (c: any): Promise<Response> => { const r: Response = await c.env.ASSETS.fetch(c.req.raw); return new Response(r.body, r); };
 
 const MINIMAL = '<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title></title></head><body><div id="root"></div></body></html>';
 const CSS = '<style>#ssr{max-width:56rem;margin:0 auto;padding:2rem 1rem;font:16px/1.6 system-ui,sans-serif;color:#0f172a}[data-mode=dark] #ssr{color:#e2e8f0}#ssr h1{font-size:1.75rem;line-height:1.2;margin:.5rem 0 1rem}#ssr h2{font-size:1.25rem;margin:1.5rem 0 .5rem}#ssr a{color:#087bff}#ssr .bc{display:flex;flex-wrap:wrap;gap:.5rem;list-style:none;padding:0;font-size:.85rem}#ssr .bc li+li:before{content:"/";margin-right:.5rem}#ssr .plist{padding-left:1.1rem}</style>';
@@ -62,10 +67,10 @@ export async function pageHandler(c: any) {
   if (url.hostname === `www.${host}`) return c.redirect(site + url.pathname + url.search, 301);
   if (url.pathname.length > 1 && url.pathname.endsWith('/')) return c.redirect(url.pathname.replace(/\/+$/, '') + url.search, 301);
   // Google Search Console verification file (served as a static asset, with or without .html)
-  if (/^\/google[a-z0-9]+(\.html)?$/i.test(url.pathname)) return c.env.ASSETS ? c.env.ASSETS.fetch(c.req.raw) : c.text('Not found', 404);
-  if (/\.[a-z0-9]{2,5}$/i.test(url.pathname) || url.pathname.startsWith('/assets/') || url.pathname.startsWith('/files/')) return c.env.ASSETS ? c.env.ASSETS.fetch(c.req.raw) : c.text('Not found', 404);
+  if (/^\/google[a-z0-9]+(\.html)?$/i.test(url.pathname)) return c.env.ASSETS ? asset(c) : c.text('Not found', 404);
+  if (/\.[a-z0-9]{2,5}$/i.test(url.pathname) || url.pathname.startsWith('/assets/') || url.pathname.startsWith('/files/')) return c.env.ASSETS ? asset(c) : c.text('Not found', 404);
   let page: SeoPage;
-  try { page = await resolvePage(c.env, url.pathname, url.searchParams); } catch (e) { console.error('seo render failed', e); return c.env.ASSETS ? c.env.ASSETS.fetch(c.req.raw) : c.text('Error', 500); }
+  try { page = await resolvePage(c.env, url.pathname, url.searchParams); } catch (e) { console.error('seo render failed', e); return c.env.ASSETS ? asset(c) : c.text('Error', 500); }
   if (page.redirect) return c.redirect(page.redirect, 301);
   const [shell, pre] = await Promise.all([template(c), page.cache && page.status === 200 && c.req.method === 'GET' ? preload(c.env, url.pathname, url.searchParams) : {}]);
   const html = renderHtml(shell, page, site, page.brand, String((c.req.raw as any).cf?.country ?? ''), pre);
