@@ -50,11 +50,11 @@ export function Header() {
             <Link to="/products?flag=deal" className="rounded-full px-3.5 py-2 text-sm font-medium text-slate-200 transition hover:bg-white/10">Deals</Link>
             <NavMenu label="Support" active={on('/support') || on('/track-order')} items={[['/support', 'Help & FAQ'], ['/track-order', 'Track an order'], ['/dashboard/tickets?new=1', 'Open a ticket']]} />
           </nav>
-          <form onSubmit={go} className="relative ml-auto hidden max-w-xs flex-1 md:block" role="search">
+          <form onSubmit={go} className="relative ml-auto hidden max-w-xs flex-1 md:block lg:hidden xl:block" role="search">
             <Icon name="search" className="absolute left-3.5 top-2.5 h-[18px] w-[18px] text-slate-400" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search products…" aria-label="Search products" className="w-full rounded-full border border-brand/30 bg-white/5 py-2 pl-10 pr-4 text-sm text-white placeholder:text-slate-400 transition focus:border-brand focus:bg-white/10 focus:outline-none" />
           </form>
-          <div className="ml-auto flex items-center max-sm:-mr-1 sm:gap-1 md:ml-0">
+          <div className="ml-auto flex items-center max-sm:-mr-1 sm:gap-1 md:ml-0 lg:ml-auto xl:ml-0">
             {me.user && <Link to="/dashboard/wallet" className="mr-1 hidden items-center gap-2 rounded-full border border-brand/30 bg-white/5 py-1.5 pl-3 pr-4 text-sm font-semibold transition hover:bg-white/10 2xl:flex" aria-label="Wallet balance"><Icon name="wallet" className="h-4 w-4 text-cyan2" />{pkr(me.balance)}</Link>}
             <CurrencySwitch />
             <ThemeMenu className="max-[379px]:hidden" />
