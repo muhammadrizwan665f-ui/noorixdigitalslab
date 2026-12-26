@@ -13,14 +13,15 @@ import { CREATIVE } from './posts/creative';
 import { SECURITY, MOBILE } from './posts/security';
 import { BUSINESS } from './posts/business';
 import { GUIDES } from './posts/guides';
+import { SAFETY2 } from './posts/safety2';
 import type { Post } from './blog_types';
 export * from './blog_types';
 
 /** File name -> articles. The names are used by blog_load.ts to fetch only the file an article is in. */
-export const FILES: Record<string, Post[]> = { payments: PAYMENTS, streaming: STREAMING, ai: AI, creative: CREATIVE, security: [...SECURITY, ...MOBILE], business: BUSINESS, guides: GUIDES };
+export const FILES: Record<string, Post[]> = { payments: PAYMENTS, streaming: STREAMING, ai: AI, creative: CREATIVE, security: [...SECURITY, ...MOBILE], business: BUSINESS, guides: GUIDES, safety2: SAFETY2 };
 /** Mixed by topic, so the list does not open with eleven articles about one subject. */
 const lists = [PAYMENTS, AI, STREAMING, BUSINESS, CREATIVE, SECURITY, MOBILE];
 const mixed: Post[] = [];
 for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (l[i]) mixed.push(l[i]);
-export const POSTS: Post[] = [...mixed, ...GUIDES];
+export const POSTS: Post[] = [...mixed, ...GUIDES, ...SAFETY2];
 export const getPost = (slug: string) => POSTS.find((p) => p.slug === slug);
