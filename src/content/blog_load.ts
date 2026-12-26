@@ -4,7 +4,7 @@ import { POST_META } from './blog_meta';
 /** Loads one article's text on demand, so nobody downloads all articles to read one. */
 const LOAD: Record<string, () => Promise<Record<string, unknown>>> = {
   payments: () => import('./posts/payments'), streaming: () => import('./posts/streaming'), ai: () => import('./posts/ai'), creative: () => import('./posts/creative'),
-  security: () => import('./posts/security'), business: () => import('./posts/business'), guides: () => import('./posts/guides'), safety2: () => import('./posts/safety2'),
+  security: () => import('./posts/security'), business: () => import('./posts/business'), guides: () => import('./posts/guides'), safety2: () => import('./posts/safety2'), ai2: () => import('./posts/ai2'),
 };
 export async function loadPost(slug: string): Promise<Post | null> {
   const m = POST_META.find((p) => p.slug === slug); if (!m) return null;
