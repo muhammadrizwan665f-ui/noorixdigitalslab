@@ -198,6 +198,10 @@ An AI assistant never gets tired, never judges your mistakes and is available at
 
 When something looks strange, check it in a dictionary or ask a teacher or a native speaker. Keep a notebook of rules you have confirmed. Our guide on [fact-checking AI answers](/blog/how-to-fact-check-ai-answers) gives a method.
 
+## Choose the right level
+
+Tell the assistant your level honestly: "complete beginner", "I can order food but not hold a conversation" or "I read well but speak slowly". If answers are too hard, say "simpler, please". If they are too easy, ask it to use longer sentences and past and future tenses. Adjusting the difficulty is the main reason a patient AI partner works better than a fixed lesson book for many people.
+
 ## Keep it up
 
 Fifteen minutes a day beats two hours once a week. Choose a fixed time, track your streak on paper and change the topic whenever you get bored. Speaking aloud, even to yourself, makes the biggest difference.`,
